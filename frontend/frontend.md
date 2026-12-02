@@ -98,6 +98,15 @@ This contract is shared with the backend and defined there.
 | `final` | `{answer, citations[], run_id, trace_url, degraded}` | Finalize the message, render citations, enable feedback |
 | `error` | `{code, message, retry_after?}` | Show a friendly error |
 
+Field details, as parsed by `events.py`:
+- **`activity.status`** is one of `running`, `done`, `failed`, `degraded`.
+- **`activity.ts`** is an ISO 8601 timestamp.
+- **`activity.detail` and `interrupt.args`** are free-form JSON objects (default `{}`).
+- **`final.degraded`** defaults to `false`, and `trace_url` may be absent.
+- **Each citation** is `{doc_id, chunk_index, title, excerpt, document_type?, access_level?, created_date?}`. The names follow the backend's retrieval metadata, and `created_date` is an ISO date.
+- **`error.retry_after`** is a whole number of seconds.
+- **Unknown fields** are ignored. **An unknown event name** is skipped. **A malformed payload** becomes an `error` event with code `malformed_event`, so a bad message never crashes the UI.
+
 ## 6. Error states
 
 | Situation | UI behaviour |
