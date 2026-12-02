@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from assistant.errors import (
     AssistantError,
+    ForbiddenError,
     LLMError,
     MCPError,
     ToolTimeout,
@@ -18,6 +19,7 @@ CASES = [
     (MCPError, 502, "mcp_error"),
     (ToolTimeout, 504, "tool_timeout"),
     (ValidationError, 422, "invalid_request"),
+    (ForbiddenError, 403, "forbidden"),
 ]
 
 
