@@ -107,6 +107,24 @@ Field details, as parsed by `events.py`:
 - **`error.retry_after`** is a whole number of seconds.
 - **Unknown fields** are ignored. **An unknown event name** is skipped. **A malformed payload** becomes an `error` event with code `malformed_event`, so a bad message never crashes the UI.
 
+Request bodies and error handling, as sent and handled by `api_client.py`:
+
+| Call | Request body | Success response |
+|------|--------------|------------------|
+| `POST /auth/login` | `{username, password}` | `{access_token, role}` |
+| `POST /chat/stream` | `{message, thread_id}` | SSE stream |
+| `POST /chat/resume` | `{thread_id, approved}` | SSE stream |
+| `POST /feedback` | `{run_id, score, comment}`, where score is `1` (up) or `0` (down) and comment may be `null` | any 2xx |
+
+- **After login,** every request sends `Authorization: Bearer <token>`.
+- **HTTP errors** become `ApiError`:
+  - `401` gives `unauthorized`, `403` gives `forbidden` and `422` gives `invalid_request`.
+  - `429` gives `rate_limited`, with `retry_after` taken from the `Retry-After` header or the body's `retry_after`.
+  - Anything else gives `bad_response`.
+- **Network failures** also become `ApiError`: a timeout gives `timeout`, and a refused or dropped connection gives `unreachable`.
+- **During a stream,** these failures raise after the events already received, so the UI keeps the partial answer.
+- **An `error` event** inside a stream is passed through to the UI like any other event.
+
 ## 6. Error states
 
 | Situation | UI behaviour |
