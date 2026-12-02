@@ -1,5 +1,7 @@
 # enterprise_grade_ai_assistant
 
+[![frontend](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/frontend.yml)
+
 An enterprise-grade AI Assistant that answers questions from organizational knowledge sources, while demonstrating modern agentic AI patterns, observability, security controls and production-ready engineering practices.
 
 > **Status:** Draft v0.1. The frontend and backend are both at the design stage. The frontend is planned to run against a mock backend first.
@@ -80,5 +82,6 @@ The full stack is in [project-scope.md](project-scope.md#2-technology-stack).
 
 | Path | Contents |
 |------|----------|
-| `frontend/` | Streamlit client specification (`frontend.md`); the code will live here |
+| `frontend/` | Streamlit client: specification (`frontend.md`), task list (`tasks.md`) and code |
+| `.github/workflows/` | CI: `frontend.yml` runs the frontend tests on PRs and on pushes to `main` |
 | `backend.md`, `project-scope.md` | Design documents |
