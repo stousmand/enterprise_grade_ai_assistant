@@ -68,6 +68,14 @@ class ValidationError(AssistantError):
     default_message = "The request is invalid."
 
 
+class ForbiddenError(AssistantError):
+    """The signed-in user's role may not do this."""
+
+    status_code = 403
+    code = "forbidden"
+    default_message = "You don't have access to this action."
+
+
 class NotConfiguredError(AssistantError):
     """A setting the feature needs (usually a secret) is missing."""
 
