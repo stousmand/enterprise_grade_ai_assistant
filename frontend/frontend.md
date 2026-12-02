@@ -7,7 +7,7 @@
 
 A lightweight Streamlit client that lets an evaluator chat with the assistant and watch what the agent does internally as it happens. The assignment puts functionality and transparency ahead of visual polish.
 
-The frontend holds no business logic. Authentication, authorization, retrieval and agent orchestration all live in the backend (see [backend.md](../backend.md)). The UI only renders what the API returns.
+The frontend holds no business logic. Authentication, authorization, retrieval and agent orchestration all live in the backend (see [backend/backend.md](../backend/backend.md)). The UI only renders what the API returns.
 
 ## 2. Stack
 

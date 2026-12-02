@@ -12,7 +12,7 @@ The backend owns every decision the assistant makes:
 - hybrid retrieval and tool execution
 - memory and tracing
 
-It exposes an async HTTP API that the Streamlit frontend consumes (see `frontend.md`).
+It exposes an async HTTP API that the Streamlit frontend consumes (see [frontend/frontend.md](../frontend/frontend.md)). The build is broken into tickets in [tasks.md](tasks.md).
 
 ## 2. Stack
 
