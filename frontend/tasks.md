@@ -12,12 +12,12 @@ The frontend build, broken into GitHub issues. The specification is [frontend.md
   - one type label: `feature`, `test`, `chore` or `docs`
   - a size label: `size:S` (≤2h), `size:M` (half a day) or `size:L` (about a day)
 - **Milestones:**
-  - M1 Foundation (FE-1–FE-6)
+  - M1 Foundation (FE-1–FE-6, with FE-5 split into FE-5a and FE-5b)
   - M2 Chat (FE-7–FE-10)
   - M3 Transparency (FE-11–FE-12)
   - M4 Hardening and delivery (FE-13–FE-16)
 - **Unit tests:**
-  - every code ticket (FE-1, FE-3 to FE-13) has a **Unit tests** block with its own `tests/test_<module>.py`
+  - every code ticket (FE-1, FE-3 to FE-13, including FE-5a and FE-5b) has a **Unit tests** block with its own `tests/test_<module>.py`
   - these exercise pure functions or fake clients with no Streamlit runtime, so they're fast and deterministic
   - UI tickets keep their logic in small pure helpers (e.g. `apply_event`, `error_text`, `trace_link`) so the logic is unit-testable and the Streamlit code stays thin
   - AppTest UI tests are listed separately as **UI tests**
@@ -100,24 +100,50 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
   - `httpx.ConnectError` → `unreachable`; `httpx.ReadTimeout` → `timeout`
   - `resume` posts `{thread_id, approved}`; `send_feedback` posts `{run_id, score, comment}`
 
-### FE-5: Mock backend client
-`feature`, `size:L`, depends on FE-3
-- **Scope:** `mock_client.py` implements the same protocol, selected by `USE_MOCK_API`. It provides the demo users and role tokens, uses `MOCK_STREAM_DELAY`, and implements every scenario in the spec §8 keyword table.
-- **Acceptance:** each scenario produces a valid event sequence; `resume` continues after approve or reject.
-- *Possible split:* FE-5a (core, RAG and RLM) and FE-5b (tool, HITL and errors).
+### FE-5a: Mock backend client: core, RAG and RLM
+`feature`, `size:M`, depends on FE-3
+FE-5 was split in two (see the comment on #6): FE-5a is the base that the login and chat tickets need, and FE-5b adds the edge-case scenarios.
+- **Scope:**
+  - `mock_client.py` with `MockClient`, implementing the `Client` protocol from `api_client.py`; FE-7's `make_client` picks it when `USE_MOCK_API=true`
+  - the demo users (`viewer`, `analyst`, `admin`) and role tokens; the role is kept so FE-5b can refuse actions
+  - streaming with `MOCK_STREAM_DELAY` between tokens
+  - scenario selection by keyword (spec §8), checked in table order with the default last, built so FE-5b only adds scenarios
+  - the **default** scenario: a cited policy answer (simple RAG)
+  - the **"summarize" / "root cause" / "outage"** scenario: RLM research with plan, batches and aggregation
+  - per-thread memory: a follow-up on the same thread emits a memory `activity` naming the earlier topic (used by FE-9)
+  - `send_feedback` records the call; `resume` returns a single `error` event until FE-5b
+- **Acceptance:** both scenarios produce a valid event sequence; every emitted event parses with `parse_event`.
 - **Unit tests** (`tests/test_mock_client.py`, with `MOCK_STREAM_DELAY=0`):
+  - `MockClient` satisfies the `Client` protocol
   - login with each demo user → the right role; a wrong password → `unauthorized`
-  - parametrised over the keyword table, assert the key events:
-    - **default:** activity includes `retrieval_agent`; final has citations
-    - **"summarize":** `research_agent` steps include plan, batch-1..n and aggregate
-    - **"who owns" as analyst:** `tool_agent` activity; **as viewer:** `error(forbidden)`
-    - **"reindex" as admin:** an `interrupt` event; **as analyst:** `error(forbidden)`
-    - **"ignore previous":** guard block, no `retrieval_agent`
-    - **"fallback":** `final.degraded == True`
-    - **"rate limit":** raises `ApiError(429, retry_after>0)`
-    - **"disconnect":** at least one token, then `ApiError(unreachable)`
-  - every emitted event round-trips through `parse_event` (proves contract conformance)
-  - `resume(approved=True)` and `resume(approved=False)` each end with `final`, with different text
+  - **default:** activity includes `input_guard`, `supervisor`, `retrieval_agent`, `validator` and `response_agent`; final has citations
+  - **"summarize":** `research_agent` steps include plan, batch-1..n and aggregate
+  - tokens joined together equal `final.answer`
+  - a second question on the same thread emits a memory activity; a new thread doesn't
+  - a question matching two keyword rows picks the earlier row
+  - every emitted event round-trips through `parse_event` (proves contract conformance), with a helper FE-5b reuses
+  - `send_feedback` is recorded
+
+### FE-5b: Mock backend client: tools, HITL and errors
+`feature`, `size:M`, depends on FE-5a
+- **Scope:** add the remaining spec §8 scenarios to `MockClient`:
+  - **"employee" / "who owns" / "service catalog":** an MCP tool call for analyst and admin; `error(forbidden)` for viewer
+  - **"reindex" / "audit log":** an `interrupt` for admin; `error(forbidden)` for other roles
+  - `resume(thread_id, approved)` continues the interrupted thread after approve or reject
+  - **"ignore previous" / "system prompt":** blocked by the input guard
+  - **"fallback" / "degraded":** an answer with `degraded: true`
+  - **"rate limit":** raises `ApiError(rate_limited)` with `retry_after`
+  - **"disconnect":** a few tokens, then `ApiError(unreachable)`
+- **Acceptance:** every scenario in spec §8 produces a valid event sequence; `resume` continues after approve or reject.
+- **Unit tests** (extend `tests/test_mock_client.py`, with `MOCK_STREAM_DELAY=0`):
+  - **"who owns" as analyst:** `tool_agent` activity; **as viewer:** `error(forbidden)`
+  - **"reindex" as admin:** an `interrupt` event; **as analyst:** `error(forbidden)`
+  - **"ignore previous":** guard block, no `retrieval_agent`
+  - **"fallback":** `final.degraded == True`
+  - **"rate limit":** raises `ApiError(429, retry_after>0)`
+  - **"disconnect":** at least one token, then `ApiError(unreachable)`
+  - `resume(approved=True)` and `resume(approved=False)` each end with `final`, with different text; `resume` on a thread with no pending interrupt → `error`
+  - every new scenario's events round-trip through `parse_event`
 
 ### FE-6: Session state helpers
 `feature`, `size:S`, depends on FE-1
@@ -128,7 +154,7 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
   - `logout` clears the token and role and sets a flash message
 
 ### FE-7: Login screen and auth gate
-`feature`, `size:M`, depends on FE-4 or FE-5, and FE-6
+`feature`, `size:M`, depends on FE-4 or FE-5a, and FE-6
 - **Scope:** a form posting to `/auth/login`; stores the JWT and role; the app body stays hidden until login; any 401 returns to login.
 - **Unit tests** (`tests/test_auth.py`):
   - `make_client(settings, token)` returns the mock client when `USE_MOCK_API=true`, otherwise the API client, with the token passed through
@@ -212,7 +238,7 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
     3. The "fallback" question shows a degraded icon.
 
 ### FE-12: Human-in-the-loop approval card
-`feature`, `size:M`, depends on FE-9 and FE-11
+`feature`, `size:M`, depends on FE-5b, FE-9 and FE-11
 - **Scope:** an `interrupt` event shows a card with the action, its arguments, and Approve and Reject buttons; the decision goes to `/chat/resume`, which streams the continuation.
 - **Unit tests** (`tests/test_approval.py`):
   - `decide(state, approved)` sets `resume_decision` and clears `pending_interrupt`
@@ -229,7 +255,7 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
     3. As analyst, the same question is refused and no card appears.
 
 ### FE-13: Error states
-`feature`, `size:M`, depends on FE-9
+`feature`, `size:M`, depends on FE-5b and FE-9
 - **Scope:** everything in spec §6:
   - 403 shows inline "no access"
   - 429 shows "wait N seconds"
@@ -251,7 +277,7 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
     2. With `USE_MOCK_API=false` and no backend running, ask; you get an "unreachable" message and Retry, not a traceback.
 
 ### FE-14: End-to-end UI tests with AppTest
-`test`, `size:M`, depends on FE-5, FE-12 and FE-13
+`test`, `size:M`, depends on FE-5b, FE-12 and FE-13
 - **Scope:** consolidate `tests/test_app.py` into one suite covering the demo path:
   - login failure
   - RAG
@@ -298,5 +324,5 @@ Smart App Control blocks Python locally, so pytest runs in CI, WSL or Docker.
   3. Check event payloads against spec §5.
 
 ## Suggested order
-FE-1 → (FE-2, FE-3, FE-6, FE-15 in parallel) → (FE-4, FE-5) → FE-7 → FE-8, FE-9 → FE-10, FE-11, FE-13 → FE-12 → FE-14 → FE-16.
+FE-1 → (FE-2, FE-3, FE-6, FE-15 in parallel) → (FE-4, FE-5a) → FE-7 → FE-8, FE-9 (FE-5b alongside) → FE-10, FE-11, FE-13 → FE-12 → FE-14 → FE-16.
 
