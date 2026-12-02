@@ -43,13 +43,13 @@ class _DemoUser(BaseModel):
 # admin123, the same ones the frontend's mock API accepts (frontend.md §8).
 # Hashes come from `uv run python scripts/hash_password.py <password>`.
 _USERS: dict[str, _DemoUser] = {
-    "viewer": _DemoUser(password_hash=b"__VIEWER_HASH__", role="viewer"),
-    "analyst": _DemoUser(password_hash=b"__ANALYST_HASH__", role="analyst"),
-    "admin": _DemoUser(password_hash=b"__ADMIN_HASH__", role="admin"),
+    "viewer": _DemoUser(password_hash=b"$2b$12$IiAwWE8Zsz92.ELPbwgZUuY2T.lHq3uh.1qEPfSpxfJzZnsuvW1XG", role="viewer"),
+    "analyst": _DemoUser(password_hash=b"$2b$12$qxwn4nuCOlxu2ANPn1VtEOlBqhQZKZtuvxhc6wWYanw6K0LizzXB6", role="analyst"),
+    "admin": _DemoUser(password_hash=b"$2b$12$jQpv2AGD.yaD2FdO/utgE.VEbEibH6T18GyUjuAxfLuj3DH5umHDq", role="admin"),
 }
 
 # Checked when the username is unknown, so a miss costs as much as a wrong password.
-_DUMMY_HASH = b"__DUMMY_HASH__"
+_DUMMY_HASH = b"$2b$12$M5dvPch4uN03SllBhBxfTu5mKPFLLdsszAV4TN6D4SbhuuLBA.IgC"
 
 log = structlog.get_logger(__name__)
 
