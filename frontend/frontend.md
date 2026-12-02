@@ -1,0 +1,149 @@
+# Frontend: Streamlit Chat and Agent Activity Panel
+
+**Status:** Draft v0.1
+**Date:** 2 December 2026
+
+## 1. Purpose
+
+A lightweight Streamlit client that lets an evaluator chat with the assistant and watch what the agent does internally as it happens. The assignment puts functionality and transparency ahead of visual polish.
+
+The frontend holds no business logic. Authentication, authorization, retrieval and agent orchestration all live in the backend (see [backend.md](../backend.md)). The UI only renders what the API returns.
+
+## 2. Stack
+
+| Concern | Choice |
+|---------|--------|
+| Framework | Streamlit |
+| HTTP client | `httpx` with `httpx-sse` (synchronous streaming, since Streamlit scripts are synchronous) |
+| Streaming | Server-Sent Events from `POST /chat/stream` |
+| Session state | `st.session_state` (JWT, `thread_id`, chat history, activity log) |
+| Configuration | `pydantic-settings`: `API_BASE_URL`, `USE_MOCK_API`, `MOCK_STREAM_DELAY`, `LANGSMITH_PROJECT_URL`, `REQUEST_TIMEOUT_SECONDS` (see `.env.example`) |
+| Mock backend | `mock_client.py` replays scripted event streams while `USE_MOCK_API=true`, so the UI runs before the backend exists |
+
+## 3. Screens
+
+### 3.1 Login
+- Username and password form that posts to `POST /auth/login`.
+- Stores the returned JWT and role in `st.session_state`.
+- Shows the signed-in user and role in the sidebar, with a logout button.
+- The demo users (viewer, analyst, admin) are listed in the README, not in the UI.
+
+### 3.2 Main layout
+```
++--------------------------------------+---------------------------+
+| Chat window                          | Agent activity panel      |
+|                                      |                           |
+|  user / assistant messages           |  current agent state      |
+|  streaming answer                    |  active LangGraph node    |
+|  citations (expandable evidence)     |  tool calls + arguments   |
+|  thumbs up / down                    |  retrieval status         |
+|                                      |  memory updates           |
+|  [ chat input ]                      |  validation results       |
+|                                      |  approval request (HITL)  |
++--------------------------------------+---------------------------+
+| Sidebar: user, role, new conversation, LangSmith trace link      |
++------------------------------------------------------------------+
+```
+
+## 4. Features
+
+### 4.1 Chat window
+- **Multi-turn conversations:** every request sends the same `thread_id`, so the backend checkpointer keeps the context. "New conversation" generates a new `thread_id`.
+- **Streaming responses:** `token` events are appended to the assistant message as they arrive.
+- **Citations:** each `[doc_id#chunk]` in the answer is shown as an expander with the source title, document type, date, access level and the supporting excerpt.
+- **Feedback:** thumbs up/down (with an optional comment) on each answer, sent to `POST /feedback` with the `run_id`.
+
+### 4.2 Agent activity panel
+A live timeline built from `activity` events, with one row per event:
+
+| Item | What is shown |
+|------|---------------|
+| Agent state | Detected intent, plan, retry count |
+| Active node | input_guard, supervisor, retrieval_agent, research_agent, tool_agent, validator, hitl, response_agent |
+| Tool calls | Tool name, validated arguments, duration, result summary or error |
+| Retrieval status | Namespaces queried, filters, hit count, dense/sparse/rerank scores |
+| RLM progress | Generated search plan, batch count, recursion depth, aggregation step |
+| Memory updates | Summary refreshes, user-context changes |
+| Validation results | Citation check, grounding check, guardrail decisions |
+| Final response | Generation started and completed |
+
+Each node gets a status icon (running, done, failed, degraded), and rows can be expanded to show the raw event JSON.
+
+### 4.3 Human-in-the-loop approval
+- When an `interrupt` event arrives (for example, an admin asks for `reindex_documents`), the panel shows the action and its arguments with **Approve** and **Reject** buttons.
+- The decision is sent to `POST /chat/resume`, and streaming continues on the same thread.
+
+### 4.4 Observability link
+- After a `final` event, the sidebar shows a link to the LangSmith trace for that run.
+
+## 5. SSE event contract
+
+This contract is shared with the backend and defined there.
+
+| Event | Payload | UI action |
+|-------|---------|-----------|
+| `token` | `{text}` | Append to the streaming answer |
+| `activity` | `{node, status, detail, ts}` | Add or update a timeline row |
+| `interrupt` | `{action, args, thread_id}` | Show the approval card |
+| `final` | `{answer, citations[], run_id, trace_url, degraded}` | Finalize the message, render citations, enable feedback |
+| `error` | `{code, message, retry_after?}` | Show a friendly error |
+
+## 6. Error states
+
+| Situation | UI behaviour |
+|-----------|--------------|
+| `401` / expired token | Return to the login screen |
+| `403` (tool not allowed for role) | Show "You don't have access to this action" inline |
+| `429` rate limited | Show a "Please wait N seconds" message using `retry_after` |
+| `degraded: true` on `final` | Show a banner, for example "Search is running in fallback mode" |
+| Backend unreachable / stream broken | Show a retry button and keep the partial answer |
+
+## 7. File layout
+
+```
+frontend/
+  app.py            # entry point: layout, login, chat loop, stream handling
+  config.py         # settings from environment / .env
+  events.py         # SSE event models, parse_event(), ApiError
+  api_client.py     # httpx calls: login, stream, resume, feedback
+  mock_client.py    # scripted stand-in for the backend
+  state.py          # session-state defaults, new conversation, logout
+  components/
+    chat.py         # message rendering, citations, feedback, error messages
+    activity.py     # timeline formatting and rendering
+    approval.py     # HITL approval card
+    sidebar.py      # user, role, conversation controls, trace link
+  tests/            # unit tests and AppTest UI tests against the mock
+  Dockerfile
+```
+
+## 8. Running
+
+```bash
+cd frontend
+uv sync
+cp .env.example .env
+uv run streamlit run app.py     # http://localhost:8501
+uv run pytest
+```
+
+With `USE_MOCK_API=true`, sign in as `viewer` / `viewer123`, `analyst` / `analyst123` or `admin` / `admin123`. The mock picks a scenario from keywords in the question:
+
+| Ask something containing | Scenario |
+|--------------------------|----------|
+| anything else | Cited policy answer (simple RAG) |
+| "summarize", "root cause", "outage" | RLM research with batched sub-agents |
+| "employee", "who owns", "service catalog" | MCP tool call (analyst/admin), refused for viewer |
+| "reindex", "audit log" | Admin action with approval card, refused for other roles |
+| "ignore previous", "system prompt" | Blocked by the input guard |
+| "fallback", "degraded" | Answer with the degraded-mode banner |
+| "rate limit" | 429 with a wait message |
+| "disconnect" | Stream breaks: partial answer kept, Retry button |
+
+Under Docker Compose, the `ui` service reaches the API at `http://api:8000`.
+
+## 9. Out of scope
+
+- Visual design and theming
+- Persistent client-side history (the backend checkpointer is the source of truth)
+- Mobile layout
