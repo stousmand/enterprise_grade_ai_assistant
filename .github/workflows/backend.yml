@@ -49,29 +49,3 @@ jobs:
         run: uv sync --locked
       - name: Run tests
         run: uv run pytest -v
-      - name: "TEMP: BE-4 manual steps"
-        if: always()
-        env:
-          JWT_SECRET: manual-step-secret-that-is-at-least-32-bytes
-        run: |
-          uv run python -m assistant > server.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf localhost:8000/health > /dev/null && break; sleep 1; done
-          echo "== Step 1: analyst / analyst123"
-          curl -s -w '\nHTTP %{http_code}\n' -X POST localhost:8000/auth/login -d '{"username":"analyst","password":"analyst123"}' -H 'content-type: application/json'
-          echo "== Step 2: analyst / wrong password"
-          curl -s -w '\nHTTP %{http_code}\n' -X POST localhost:8000/auth/login -d '{"username":"analyst","password":"nope"}' -H 'content-type: application/json'
-          echo "== Acceptance: the frontend's ApiClient.login, unchanged"
-          cd ../frontend && uv sync --locked -q && uv run python -c "
-          from api_client import ApiClient
-          from events import ApiError
-          client = ApiClient('http://localhost:8000')
-          for user in ('viewer', 'analyst', 'admin'):
-              session = client.login(user, user + '123')
-              print(user, '->', session.role, 'token', session.token[:20] + '...')
-          try:
-              client.login('viewer', 'wrong')
-          except ApiError as e:
-              print('wrong password ->', e.code, e.status, e.message)
-          "
-          echo "== Server log"
-          cat ../backend/server.log
