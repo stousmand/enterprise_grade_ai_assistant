@@ -17,8 +17,18 @@ The frontend holds no business logic. Authentication, authorization, retrieval a
 | HTTP client | `httpx` with `httpx-sse` (synchronous streaming, since Streamlit scripts are synchronous) |
 | Streaming | Server-Sent Events from `POST /chat/stream` |
 | Session state | `st.session_state` (JWT, `thread_id`, chat history, activity log) |
-| Configuration | `pydantic-settings`: `API_BASE_URL`, `USE_MOCK_API`, `MOCK_STREAM_DELAY`, `LANGSMITH_PROJECT_URL`, `REQUEST_TIMEOUT_SECONDS` (see `.env.example`) |
+| Configuration | `pydantic-settings` in `config.py`, read from the environment and `.env` (see `.env.example` and the defaults below) |
 | Mock backend | `mock_client.py` replays scripted event streams while `USE_MOCK_API=true`, so the UI runs before the backend exists |
+
+Settings and their defaults:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `API_BASE_URL` | `http://localhost:8000` | Backend base URL |
+| `USE_MOCK_API` | `true` | Use the scripted mock instead of the API |
+| `MOCK_STREAM_DELAY` | `0.05` | Seconds between mock tokens (≥ 0) |
+| `LANGSMITH_PROJECT_URL` | unset | Fallback trace link in the sidebar |
+| `REQUEST_TIMEOUT_SECONDS` | `30` | HTTP timeout in seconds (> 0) |
 
 ## 3. Screens
 
