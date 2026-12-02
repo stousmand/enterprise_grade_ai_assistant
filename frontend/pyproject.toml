@@ -1,0 +1,25 @@
+[project]
+name = "assistant-ui"
+version = "0.1.0"
+description = "Streamlit chat and agent activity panel for the enterprise AI assistant"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx",
+    "httpx-sse",
+    "pydantic",
+    "pydantic-settings",
+    "streamlit",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "respx",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
