@@ -58,7 +58,7 @@ These are produced from `graph.astream(stream_mode=["updates", "messages", "cust
 
 ## 4. Authentication, RBAC and rate limiting
 
-- **Authentication:** hardcoded users with bcrypt hashes; HS256 JWT carrying `sub` and `role`.
+- **Authentication:** hardcoded users with bcrypt hashes; HS256 JWT carrying `sub`, `role` and `exp` (valid for `JWT_EXPIRE_MINUTES`).
 - **Roles and tools:**
 
 | Tool | Viewer | Analyst | Admin |
@@ -179,6 +179,7 @@ LANGSMITH_API_KEY=
 LANGSMITH_TRACING=true
 LANGSMITH_PROJECT=enterprise-ai-assistant
 JWT_SECRET=
+JWT_EXPIRE_MINUTES=60
 HYBRID_ALPHA=0.6
 RATE_LIMIT_VIEWER=10/60   # capacity/refill seconds
 RATE_LIMIT_ANALYST=20/60

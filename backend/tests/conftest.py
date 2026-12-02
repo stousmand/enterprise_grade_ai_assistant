@@ -14,9 +14,17 @@ from assistant.logging import configure_logging
 pytest_plugins = ["pytester"]
 
 
+TEST_JWT_SECRET = "test-secret-that-is-at-least-32-bytes-long"
+
+
 @pytest.fixture
-def app() -> FastAPI:
-    return create_app(Settings(_env_file=None))
+def settings() -> Settings:
+    return Settings(_env_file=None, jwt_secret=TEST_JWT_SECRET)
+
+
+@pytest.fixture
+def app(settings: Settings) -> FastAPI:
+    return create_app(settings)
 
 
 @pytest.fixture

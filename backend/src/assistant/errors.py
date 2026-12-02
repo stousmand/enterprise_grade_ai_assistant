@@ -68,6 +68,14 @@ class ValidationError(AssistantError):
     default_message = "The request is invalid."
 
 
+class NotConfiguredError(AssistantError):
+    """A setting the feature needs (usually a secret) is missing."""
+
+    status_code = 503
+    code = "not_configured"
+    default_message = "The server is missing required configuration."
+
+
 def error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
