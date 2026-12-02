@@ -1,6 +1,7 @@
 # enterprise_grade_ai_assistant
 
 [![frontend](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/frontend.yml)
+[![backend](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/stousmand/enterprise_grade_ai_assistant/actions/workflows/backend.yml)
 
 An enterprise-grade AI Assistant that answers questions from organizational knowledge sources, while demonstrating modern agentic AI patterns, observability, security controls and production-ready engineering practices.
 
