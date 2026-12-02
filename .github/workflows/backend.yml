@@ -47,5 +47,7 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - name: Install dependencies
         run: uv sync --locked
+      - name: "TEMP: BE-4 generate demo password hashes"
+        run: uv run python scripts/hash_password.py viewer123 analyst123 admin123 not-a-real-user-password
       - name: Run tests
         run: uv run pytest -v

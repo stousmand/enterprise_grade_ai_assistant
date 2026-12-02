@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     jwt_secret: SecretStr | None = None
 
+    jwt_expire_minutes: PositiveInt = 60
     pinecone_index: str = "bank-kb"
     langsmith_tracing: bool = True
     langsmith_project: str = "enterprise-ai-assistant"

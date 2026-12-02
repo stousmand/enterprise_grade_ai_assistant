@@ -10,6 +10,7 @@ ENV_VARS = (
     "PINECONE_API_KEY",
     "LANGSMITH_API_KEY",
     "JWT_SECRET",
+    "JWT_EXPIRE_MINUTES",
     "PINECONE_INDEX",
     "LANGSMITH_TRACING",
     "LANGSMITH_PROJECT",
@@ -30,6 +31,7 @@ def clean_env(monkeypatch):
 def test_defaults_match_spec():
     settings = Settings(_env_file=None)
 
+    assert settings.jwt_expire_minutes == 60
     assert settings.pinecone_index == "bank-kb"
     assert settings.langsmith_tracing is True
     assert settings.langsmith_project == "enterprise-ai-assistant"
