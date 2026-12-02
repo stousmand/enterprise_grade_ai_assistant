@@ -49,3 +49,17 @@ jobs:
         run: uv sync --locked
       - name: Run tests
         run: uv run pytest -v
+      - name: "TEMP: BE-3 manual steps"
+        if: always()
+        run: |
+          uv run python -m assistant > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health > /dev/null && break; sleep 1; done
+          echo "== Step 1: curl -i localhost:8000/health"
+          curl -si localhost:8000/health | tee response.txt
+          echo
+          id=$(grep -i '^x-request-id:' response.txt | cut -d' ' -f2 | tr -d '\r')
+          echo "== Step 2: server log lines containing $id"
+          sleep 1
+          grep -F "$id" server.log
+          echo "== Full server log"
+          cat server.log
