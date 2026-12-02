@@ -76,12 +76,14 @@ The full stack is in [project-scope.md](project-scope.md#2-technology-stack).
 |----------|----------|
 | [project-scope.md](project-scope.md) | Objective, technology stack, frontend and backend summaries |
 | [frontend/frontend.md](frontend/frontend.md) | Streamlit chat, agent activity panel, SSE event contract, error states, mock scenarios |
-| [backend.md](backend.md) | API, RBAC, agent graph, RLM, retrieval, tools, memory, security, observability |
+| [backend/backend.md](backend/backend.md) | API, RBAC, agent graph, RLM, retrieval, tools, memory, security, observability |
+| [frontend/tasks.md](frontend/tasks.md), [backend/tasks.md](backend/tasks.md) | The build broken into GitHub issues (FE-<n>, BE-<n>), including the integration tests |
 
 ## Repository layout
 
 | Path | Contents |
 |------|----------|
 | `frontend/` | Streamlit client: specification (`frontend.md`), task list (`tasks.md`) and code |
+| `backend/` | FastAPI backend: specification (`backend.md`) and task list (`tasks.md`); the code will live here |
 | `.github/workflows/` | CI: `frontend.yml` runs the frontend tests on PRs and on pushes to `main` |
-| `backend.md`, `project-scope.md` | Design documents |
+| `project-scope.md` | Project-level design document |

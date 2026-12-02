@@ -39,5 +39,5 @@ Full specification: [frontend/frontend.md](frontend/frontend.md)
 
 An async FastAPI service that owns authentication, RBAC, rate limiting, guardrails, the multi-agent LangGraph orchestration (including the Recursive Language Model research agent), Pinecone hybrid retrieval, tools and MCP, memory, error handling and LangSmith tracing.
 
-Full specification: [backend.md](backend.md)
+Full specification: [backend/backend.md](backend/backend.md)
 

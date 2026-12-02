@@ -309,7 +309,7 @@ FE-5 was split in two (see the comment on #6): FE-5a is the base that the login 
   - sync implementation changes back into `frontend.md`
   - a demo walkthrough for the 45-minute presentation
 - **Unit tests** (`tests/test_docs.py`):
-  - every relative link in `README.md`, `project-scope.md` and `frontend/frontend.md` points to an existing file
+  - every relative link in `README.md`, `project-scope.md`, `frontend/frontend.md` and `backend/backend.md` points to an existing file
   - every keyword in the spec §8 table triggers its scenario in the mock client, so the docs and the mock can't drift
 - **Test steps:**
   1. A fresh clone follows the README alone up to a running app.
@@ -317,11 +317,12 @@ FE-5 was split in two (see the comment on #6): FE-5a is the base that the login 
   3. Run the demo script start to finish against the mock; each step behaves as written.
 
 ### Blocked on the backend (record only, not in M1–M4)
-*Switch the UI to the live API.*
-- **Test steps:**
-  1. Run with `USE_MOCK_API=false` against the backend.
-  2. Repeat the FE-14 scenarios manually.
-  3. Check event payloads against spec §5.
+*Switch the UI to the live API.* This is now planned as backend milestone BE5 Integration in [backend/tasks.md](../backend/tasks.md):
+- **BE-27:** the shared SSE contract, which checks event payloads against spec §5 without running services.
+- **BE-28 to BE-33:** real HTTP journeys that use this frontend's `ApiClient` against the running backend.
+- **BE-34:** the FE-14 demo path in AppTest with `USE_MOCK_API=false`.
+
+A frontend change that touches `events.py` or `api_client.py` should keep BE-27's schema test green.
 
 ## Suggested order
 FE-1 → (FE-2, FE-3, FE-6, FE-15 in parallel) → (FE-4, FE-5a) → FE-7 → FE-8, FE-9 (FE-5b alongside) → FE-10, FE-11, FE-13 → FE-12 → FE-14 → FE-16.
