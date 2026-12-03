@@ -27,7 +27,7 @@ def after_tool(state: AgentState) -> str:
 
 
 def after_validator(state: AgentState) -> str:
+    """The validator decides: `retry` sends the answer back, and it never asks for
+    more than MAX_RETRIES retries."""
     validation = state.get("validation") or {}
-    if validation.get("passed", True) or state.get("retries", 0) >= MAX_RETRIES:
-        return "finish"
-    return "response_agent"
+    return "response_agent" if validation.get("retry") else "finish"

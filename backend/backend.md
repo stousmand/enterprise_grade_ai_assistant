@@ -124,9 +124,39 @@ State holds only JSON-friendly data, so the checkpointer stores it without custo
 
 1. **Explore:** read the metadata catalog built at ingest (document types, departments, date ranges). Full documents are never loaded into context.
 2. **Plan:** Sonnet writes a short Python plan using only `search()`, `filter_by()`, `batch()` and `analyze()`.
-3. **Sandbox:** an AST allow-list blocks imports, dunders and unknown calls. The plan runs with restricted globals, a loop bound and a timeout.
+3. **Sandbox (`security/sandbox.py`):** an AST allow-list blocks imports, dunders and unknown calls. The plan runs with restricted globals, a loop bound and a timeout.
+   - **Allowed:**
+     - assignments, `if`, `for`, `while`, `break`/`continue`, comprehensions, literals, comparisons, indexing
+     - the four plan functions, plus a short list of safe builtins (`len`, `sorted`, `range`…)
+     - read/append methods such as `append`, `get`, `items` and `join`
+   - **Rejected before anything runs:**
+     - imports, `def`, `lambda`, `class`, `try`, `with`, `del`, `global`, f-strings, `**`, star-unpacking, the walrus
+     - any name or attribute starting with `_`
+     - any other call or attribute, including `exec`, `eval`, `open`, `getattr` and `format`
+
+     The error names the construct and its line, for example `forbidden import (line 2)`.
+   - **Limited while running:**
+     - every loop pass and comprehension item counts a step (10,000 by default), and the run has a 5-second deadline
+     - strings, lists and ranges are capped at 10,000 items, and numbers at 4,096 bits
+     - `exec` gets empty `__builtins__`, so even a missed check can't import anything
+   - **Result:** the value of the last expression, or of `result`.
 4. **Recurse:** batches fan out via `Send` to `batch_analyst` sub-agents (Haiku). Oversized batches split and recurse, with `max_depth=2`.
 5. **Aggregate:** a reducer merges the findings. The aggregator identifies recurring themes and keeps the chunk citations.
+
+As built (`agents/rlm/`):
+- **Explore:** the planner sees `Catalog.for_namespaces(role).summary()` (counts, types, date ranges), never document text or documents outside the role.
+- **Plan functions:**
+  - `search(query, k, document_type, department)` uses the user's own store. It returns metadata refs only, capped at 5 searches and 20 hits each.
+  - `filter_by(chunks, document_type, department, since, until)` filters those refs.
+  - `batch(chunks, size)` makes batches of at most 10.
+  - `analyze(chunks, question)` only *schedules* a batch, up to 6.
+- **Running the plan:** the sandbox runs in a worker thread, and its searches hop back to the event loop.
+- **If the plan is rejected:** a rejected or failing plan is disclosed. The plan row is `degraded` with the reason, and a note goes at the end of the answer. A keyword plan (`search(question)`, batches of 4) runs instead. Without a model, the keyword plan is used directly.
+- **Fan-out:** `research_agent` returns one `Send("batch_analyst", task)` per batch.
+  - Each analyst (Haiku) summarises its batch with `[doc_id#chunk]` citations and up to 3 themes.
+  - A batch over 4 chunks splits in half, down to `max_depth = 2`. Past that, it's cut to 4 chunks.
+- **Aggregate:** `research_aggregate` merges themes by frequency and makes the cited chunks the evidence. The response agent gets the findings as `<research_findings>` data and writes the final cited answer, which the validator then checks.
+- **Activity:** rows go under `research_agent`, with steps `explore`, `plan`, `batch-1..n` (with depth and document count) and `aggregate`. These match the frontend's research rows.
 
 ## 7. Retrieval
 
@@ -196,6 +226,19 @@ State holds only JSON-friendly data, so the checkpointer stores it without custo
 A blocked message skips the supervisor and retrieval, and `response_agent` answers with a fixed refusal. If the classifier is unavailable, an unsure message is allowed, because no rule matched, and the failure is recorded in `errors`. If the guard itself crashes, the message is blocked.
 
 **The supervisor** asks Haiku for `{intent, plan}` given the last few turns (wrapped in `<conversation>` tags). If there's no model, or its reply doesn't parse, keyword rules route instead. The activity row's `routed_by` says which one decided.
+
+**The validator (`agents/nodes/validator.py`, `security/pii.py`)** checks each answer before it becomes `final`:
+
+| Check | Rule | If it fails |
+|-------|------|-------------|
+| Citations | Every `[doc_id#chunk]` is in the evidence, and an answer built from evidence cites at least one | Retry |
+| Grounding | Haiku judges whether the documents support every statement; skipped with no evidence or no model, and a failing check call counts as skipped | Retry |
+| Brand rules | No emojis, no promises ("guaranteed", "risk-free"), no slang, at most one "!" | Retry |
+| PII | Emails, Luhn-valid card numbers, IBANs, 8–12 digit account numbers and international phone numbers are masked. Dates, amounts and ids such as `INC-2041` are kept | Never fails; always redacted |
+
+A failure sends the answer back to `response_agent` with the issues, up to `MAX_RETRIES = 2` times. Retries don't stream: the UI keeps the first draft until `final` replaces it. After the last retry, the answer is passed on with any invented citations removed and a disclosure appended, and the validator row is marked `degraded`. Fixed replies (the refusal, "nothing found" and the no-model passage list) aren't checked.
+
+Tokens stream before the validator runs, so PII in a draft can briefly appear before `final` replaces it with the redacted answer. Retrieval only returns documents the user may read, so this is a second line of defence.
 
 ## 11. Error handling
 
