@@ -143,6 +143,21 @@ State holds only JSON-friendly data, so the checkpointer stores it without custo
 4. **Recurse:** batches fan out via `Send` to `batch_analyst` sub-agents (Haiku). Oversized batches split and recurse, with `max_depth=2`.
 5. **Aggregate:** a reducer merges the findings. The aggregator identifies recurring themes and keeps the chunk citations.
 
+As built (`agents/rlm/`):
+- **Explore:** the planner sees `Catalog.for_namespaces(role).summary()` (counts, types, date ranges), never document text or documents outside the role.
+- **Plan functions:**
+  - `search(query, k, document_type, department)` uses the user's own store. It returns metadata refs only, capped at 5 searches and 20 hits each.
+  - `filter_by(chunks, document_type, department, since, until)` filters those refs.
+  - `batch(chunks, size)` makes batches of at most 10.
+  - `analyze(chunks, question)` only *schedules* a batch, up to 6.
+- **Running the plan:** the sandbox runs in a worker thread, and its searches hop back to the event loop.
+- **If the plan is rejected:** a rejected or failing plan is disclosed. The plan row is `degraded` with the reason, and a note goes at the end of the answer. A keyword plan (`search(question)`, batches of 4) runs instead. Without a model, the keyword plan is used directly.
+- **Fan-out:** `research_agent` returns one `Send("batch_analyst", task)` per batch.
+  - Each analyst (Haiku) summarises its batch with `[doc_id#chunk]` citations and up to 3 themes.
+  - A batch over 4 chunks splits in half, down to `max_depth = 2`. Past that, it's cut to 4 chunks.
+- **Aggregate:** `research_aggregate` merges themes by frequency and makes the cited chunks the evidence. The response agent gets the findings as `<research_findings>` data and writes the final cited answer, which the validator then checks.
+- **Activity:** rows go under `research_agent`, with steps `explore`, `plan`, `batch-1..n` (with depth and document count) and `aggregate`. These match the frontend's research rows.
+
 ## 7. Retrieval
 
 - **Ingest (`scripts/ingest.py`):**

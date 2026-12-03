@@ -43,6 +43,8 @@ class AgentState(TypedDict, total=False):
     tool_results: list[dict[str, Any]]
     pending_action: dict[str, Any] | None  # an admin tool waiting for approval (BE-19)
     findings: Annotated[list[dict[str, Any]], gather]  # RLM batch results (BE-16)
+    research: dict[str, Any] | None  # the RLM's plan, tasks and themes (BE-16)
+    notes: list[str]  # disclosures appended to the answer, e.g. a rejected plan
     answer: str
     citations: list[dict[str, Any]]  # in the frontend's citation shape
     validation: dict[str, Any] | None
@@ -65,6 +67,8 @@ def turn_input(user: User, message: str) -> dict[str, Any]:
         "tool_results": [],
         "pending_action": None,
         "findings": None,
+        "research": None,
+        "notes": [],
         "answer": "",
         "citations": [],
         "validation": None,

@@ -110,6 +110,16 @@ def prompt_messages(state: AgentState) -> list[BaseMessage]:
     """System rules, the documents, recent turns, and any validator feedback."""
     system = SYSTEM_PROMPT + "\n<documents>\n" + documents_block(state.get("evidence", []))
     system += "\n</documents>"
+    findings = state.get("findings") or []
+    if findings:
+        research = state.get("research") or {}
+        lines = [
+            f"<finding batch=\"{f['batch']}\">{_escape(f['summary'])}</finding>" for f in findings
+        ]
+        themes = ", ".join(research.get("themes") or [])
+        system += "\n<research_findings themes=\"" + _escape(themes) + "\">\n"
+        system += "\n".join(lines) + "\n</research_findings>"
+        system += "\nSynthesise the findings into one answer, citing the documents."
     if state.get("tool_results"):
         system += "\n<tool_results>\n" + tool_block(state["tool_results"]) + "\n</tool_results>"
     validation = state.get("validation") or {}
@@ -138,6 +148,8 @@ async def _generate(model: BaseChatModel, messages: list[BaseMessage], stream: b
 
 
 def _finish(answer: str, state: AgentState, **extra: Any) -> dict[str, Any]:
+    for note in state.get("notes") or []:
+        answer += f"\n\n_{note}_"
     citations = build_citations(answer, state.get("evidence", []))
     return {"answer": answer, "citations": citations, **extra}
 
