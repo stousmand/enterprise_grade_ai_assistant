@@ -195,7 +195,7 @@ backend/
     config.py  logging.py  errors.py
     api/main.py  api/routes/{auth,chat,feedback,admin}.py
     security/{auth,rbac,rate_limit,guards,pii,sandbox}.py
-    retrieval/{ingest,chunking,pinecone_store,hybrid,rerank,fallback_bm25}.py
+    retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py
     agents/{state,graph}.py  agents/nodes/*.py  agents/rlm/*.py
     tools/{knowledge_search,python_analysis,mcp_client,admin_tools,registry}.py
     mcp_server/server.py  mcp_server/data/*.json
