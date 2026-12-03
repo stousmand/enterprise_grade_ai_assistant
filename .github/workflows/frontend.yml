@@ -1,8 +1,8 @@
 name: frontend
 
 # Runs on every push to main and every PR so the required "frontend tests"
-# check always reports. The test job itself only runs when frontend/ (or this
-# workflow) changed; otherwise it is skipped, which GitHub treats as passing.
+# check always reports. The test job itself only runs when frontend/, the docs
+# or this workflow changed; otherwise it is skipped, which GitHub treats as passing.
 on:
   push:
     branches: [main]
@@ -30,6 +30,9 @@ jobs:
             frontend:
               - 'frontend/**'
               - '.github/workflows/frontend.yml'
+              # tests/test_docs.py checks these
+              - '*.md'
+              - 'backend/*.md'
 
   test:
     name: frontend tests
