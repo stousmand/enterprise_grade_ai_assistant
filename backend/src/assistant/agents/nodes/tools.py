@@ -70,6 +70,7 @@ class ToolRun:
     def __init__(self, state: AgentState, context: AgentContext) -> None:
         self.tools = ToolContext(user=user_of(state), store=context.store)
         self.timeout = context.settings.tool_timeout_seconds
+        self.registry = context.tools
         self.results: list[dict[str, Any]] = []
         self.evidence: list[dict[str, Any]] = list(state.get("evidence") or [])
         self.errors: list[dict[str, str]] = []
@@ -81,7 +82,7 @@ class ToolRun:
         activity("tool_agent", "running", tool=name, args=args)
         started = time.perf_counter()
         try:
-            output = await run_tool(name, args, self.tools, self.timeout)
+            output = await run_tool(name, args, self.tools, self.timeout, self.registry)
         except ForbiddenError:
             activity("tool_agent", "failed", tool=name, args=args, error="forbidden")
             raise
@@ -96,6 +97,8 @@ class ToolRun:
             if not isinstance(exc, ValidationError | SandboxError):
                 self.errors.append(error_entry("tool_agent", exc))
             return f"Error: {error}"
+        if output.error is not None:
+            return self.failed(name, args, started, output.error)
 
         activity(
             "tool_agent", "done", tool=name, args=args,
@@ -109,6 +112,17 @@ class ToolRun:
         if rows is not None:
             self.tools.datasets[name] = rows
         return f"{output.summary}\n{data}"
+
+    def failed(self, name: str, args: dict[str, Any], started: float, error: str) -> str:
+        """A tool that returned an error result (an MCP failure): report it and carry on."""
+        log.warning("tool_returned_error", tool=name, error=error)
+        activity(
+            "tool_agent", "failed", tool=name, args=args,
+            duration_ms=_elapsed_ms(started), error=error,
+        )
+        self.results.append({"tool": name, "args": args, "error": error})
+        self.errors.append({"node": "tool_agent", "error": "ToolError", "message": error[:200]})
+        return f"Error: {error}"
 
     def update(self) -> dict[str, Any]:
         update: dict[str, Any] = {"tool_results": self.results, "evidence": self.evidence}
@@ -133,7 +147,7 @@ async def tool_agent(state: AgentState, runtime: Runtime[AgentContext]) -> dict[
         update = run.update()
         return {**update, "degraded": True, "notes": [*state.get("notes", []), NO_MODEL_NOTE]}
 
-    model = bind_tools(context.models.smart, run.tools.user)
+    model = bind_tools(context.models.smart, run.tools.user, context.tools)
     messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), HumanMessage(question)]
     for _ in range(MAX_ROUNDS):
         reply = await model.ainvoke(messages)

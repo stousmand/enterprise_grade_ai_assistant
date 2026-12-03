@@ -1,0 +1,10 @@
+[
+  {"service": "card-authorisation-gateway", "owner_team": "Payments Platform", "tier": 1, "on_call": "Sam Okafor", "depends_on": ["fraud-alerts-service", "core-ledger"], "runbooks": ["Database Failover"]},
+  {"service": "fraud-alerts-service", "owner_team": "Payments Platform", "tier": 1, "on_call": "Lena Hart", "depends_on": ["core-ledger"], "runbooks": []},
+  {"service": "instant-payments", "owner_team": "Payments Platform", "tier": 1, "on_call": "Payments Platform rota", "depends_on": ["core-ledger"], "runbooks": ["API Rate Limit Alerts"]},
+  {"service": "mobile-banking-api", "owner_team": "Digital Channels", "tier": 1, "on_call": "Digital Channels rota", "depends_on": ["identity-service", "core-ledger"], "runbooks": ["API Rate Limit Alerts"]},
+  {"service": "internet-banking", "owner_team": "Digital Channels", "tier": 1, "on_call": "Digital Channels rota", "depends_on": ["identity-service"], "runbooks": []},
+  {"service": "batch-settlement", "owner_team": "Core Banking Operations", "tier": 1, "on_call": "Core Banking rota", "depends_on": ["core-ledger"], "runbooks": ["Database Failover"]},
+  {"service": "core-ledger", "owner_team": "Core Banking Operations", "tier": 1, "on_call": "Marco Silva", "depends_on": [], "runbooks": ["Database Failover"]},
+  {"service": "knowledge-assistant", "owner_team": "AI Engineering", "tier": 2, "on_call": "AI Engineering rota", "depends_on": [], "runbooks": []}
+]

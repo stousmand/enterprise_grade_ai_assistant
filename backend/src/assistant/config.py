@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     rate_limit_analyst: RateLimitSetting = RateLimit(capacity=20, refill_seconds=60)
     rate_limit_admin: RateLimitSetting = RateLimit(capacity=40, refill_seconds=60)
     tool_timeout_seconds: float = Field(default=15.0, gt=0)
+    # MCP directory server (BE-18): blank runs the built-in one over stdio.
+    mcp_enabled: bool = True
+    mcp_server_command: str = ""
 
     # Agent (BE-11). The model names follow spec §2.
     llm_fast: str = "claude-haiku-5-5"

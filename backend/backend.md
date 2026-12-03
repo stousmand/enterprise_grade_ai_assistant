@@ -26,7 +26,7 @@ It exposes an async HTTP API that the Streamlit frontend consumes (see [frontend
 | Embeddings / rerank | Pinecone Inference `llama-text-embed-v2`, `bge-reranker-v2-m3` |
 | Sparse | BM25 via `pinecone-text` |
 | Memory | LangGraph `AsyncSqliteSaver` |
-| MCP | FastMCP server (stdio) + `langchain-mcp-adapters` |
+| MCP | FastMCP server (stdio) + `fastmcp.Client` (`langchain-mcp-adapters` 0.3.1 doesn't import with `mcp` 2.x) |
 | Validation / config | Pydantic, `pydantic-settings` |
 | Resilience | `tenacity`, `asyncio.wait_for` |
 | Logging / tracing | `structlog` (JSON), LangSmith |
@@ -193,7 +193,8 @@ As built (`agents/rlm/`):
 - **tool_agent:** up to 3 model turns and 6 tool calls per message. Each call publishes `running` then `done` or `failed` rows with `{tool, args, duration_ms, result | error}`. A failed call (invalid arguments, a rejected plan, a timeout, an error) goes back to the model as an error result and the agent carries on; timeouts and errors also add an `errors` entry and mark the answer degraded. A call the role may not make ends the turn with an `error` event `forbidden`. Results go to `tool_results` for the response agent's prompt, and knowledge_search passages join `evidence` so the answer can cite them. Without a model, it runs knowledge_search on the question and says so.
 - **knowledge_search:** wraps the retrieval service, with Pydantic arguments (`query`, `filters` with `department` and `document_type`, and `k` from 1 to 10). Hits outside the user's namespaces are dropped again before they become evidence.
 - **python_analysis:** pandas over the rows earlier tools returned in the same turn, run in the same AST sandbox as the RLM plans. The plan calls `rows(name)`, `where`, `count_by`, `group_mean`, `describe`, `top` and `columns`; these run pandas and return plain lists and dicts, so pandas' own methods (`to_csv`, `eval`, `read_*`…) stay out of the plan's reach.
-- **MCP server (`mcp_server/server.py`):** dummy JSON data exposed as tools: employee directory, service catalog, incident records.
+- **MCP server (`mcp_server/server.py`):** dummy JSON data in `mcp_server/data/` exposed as tools: `employee_directory(query, limit)`, `service_catalog(service, owner_team, limit)` and `incident_records(service, severity, since, limit)`. It runs as the app's child process over stdio (`python -m assistant.mcp_server`, or `MCP_SERVER_COMMAND`), has no notion of users and holds nothing restricted.
+- **MCP client (`tools/mcp_client.py`):** at startup the lifespan opens one session, lists the server's tools and registers each as a tool with the server's own JSON schema; the server validates the arguments. RBAC gives them to analysts and admins only. Any MCP failure (server down, crash, tool error) comes back as an error result, never an exception, and the session is reopened on the next call. If the server can't be reached at startup, the app runs without the MCP tools.
 - **Admin tools:** `reindex_documents` and `view_audit_log`. Both require HITL approval.
 - **Timeouts:** every tool call is wrapped in `asyncio.wait_for` and has a configured timeout.
 
@@ -272,6 +273,8 @@ RATE_LIMIT_VIEWER=10/60   # capacity/refill seconds
 RATE_LIMIT_ANALYST=20/60
 RATE_LIMIT_ADMIN=40/60
 TOOL_TIMEOUT_SECONDS=15
+MCP_ENABLED=true
+MCP_SERVER_COMMAND=                   # blank: python -m assistant.mcp_server
 LLM_FAST=claude-haiku-5-5
 LLM_SMART=claude-sonnet-5-5
 LLM_TIMEOUT_SECONDS=30
@@ -282,6 +285,7 @@ CHECKPOINT_DB=data/checkpoints.sqlite # or :memory:
 No key is needed to start the API:
 - **Without `ANTHROPIC_API_KEY`,** each node uses its non-LLM path, and answers are marked `degraded`.
 - **Without `PINECONE_API_KEY`, or with a missing or empty index,** retrieval uses the local BM25 index.
+- **If the MCP server can't start,** the app runs without the MCP tools.
 
 Starting the API never creates Pinecone resources. Only `scripts/ingest.py --upload` does.
 
@@ -296,7 +300,7 @@ backend/
     retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py
     agents/{state,graph,events,stream,context,llm,factory}.py  agents/nodes/*.py  agents/rlm/*.py
     tools/{knowledge_search,python_analysis,mcp_client,admin_tools,registry}.py
-    mcp_server/server.py  mcp_server/data/*.json
+    mcp_server/{server,__main__}.py  mcp_server/data/*.json
   data/docs/{policies,architecture,runbooks,incidents,product,meetings}/*.md
   scripts/{ingest,eval}.py
   tests/

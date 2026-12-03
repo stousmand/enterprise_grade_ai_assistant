@@ -5,6 +5,8 @@ non-LLM paths, and without `PINECONE_API_KEY` retrieval uses the local BM25
 index (marked degraded).
 """
 
+from collections.abc import Sequence
+
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from assistant.agents.context import AgentContext
@@ -14,12 +16,24 @@ from assistant.agents.stream import ChatAgent
 from assistant.config import Settings
 from assistant.retrieval.fallback_bm25 import build_vector_store
 from assistant.retrieval.ingest import ingest
+from assistant.tools.base import ToolSpec
+from assistant.tools.registry import REGISTRY
 
 
-def build_chat_agent(settings: Settings, checkpointer: BaseCheckpointSaver) -> ChatAgent:
+def build_chat_agent(
+    settings: Settings,
+    checkpointer: BaseCheckpointSaver,
+    extra_tools: Sequence[ToolSpec] = (),
+) -> ChatAgent:
+    """`extra_tools` are the MCP server's tools, loaded by the app's lifespan."""
     corpus = ingest(settings.docs_dir)
     store = build_vector_store(settings, corpus.chunks) if corpus.chunks else None
+    tools = {**{spec.name: spec for spec in extra_tools}, **REGISTRY}
     context = AgentContext(
-        settings=settings, models=build_models(settings), store=store, catalog=corpus.catalog
+        settings=settings,
+        models=build_models(settings),
+        store=store,
+        catalog=corpus.catalog,
+        tools=tools,
     )
     return ChatAgent(build_graph(checkpointer), context)

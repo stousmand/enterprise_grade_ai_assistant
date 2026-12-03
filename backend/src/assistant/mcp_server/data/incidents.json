@@ -1,0 +1,9 @@
+[
+  {"id": "INC-2041", "title": "Payments Gateway Outage, March", "service": "card-authorisation-gateway", "severity": "sev1", "status": "resolved", "opened": "2025-03-18", "duration_minutes": 94},
+  {"id": "INC-2077", "title": "Mobile Banking Login Failures", "service": "mobile-banking-api", "severity": "sev2", "status": "resolved", "opened": "2025-07-02", "duration_minutes": 51},
+  {"id": "INC-2089", "title": "Instant Payments Rate Limit Alerts", "service": "instant-payments", "severity": "sev3", "status": "resolved", "opened": "2025-08-12", "duration_minutes": 22},
+  {"id": "INC-2102", "title": "Batch Settlement Delay", "service": "batch-settlement", "severity": "sev2", "status": "resolved", "opened": "2025-09-27", "duration_minutes": 180},
+  {"id": "INC-2118", "title": "Internet Banking Outage, October", "service": "internet-banking", "severity": "sev1", "status": "resolved", "opened": "2025-10-14", "duration_minutes": 73},
+  {"id": "INC-2125", "title": "Card Authorisation Latency", "service": "card-authorisation-gateway", "severity": "sev2", "status": "resolved", "opened": "2025-11-03", "duration_minutes": 38},
+  {"id": "INC-2140", "title": "Knowledge Assistant Slow Responses", "service": "knowledge-assistant", "severity": "sev3", "status": "monitoring", "opened": "2025-12-01", "duration_minutes": 15}
+]

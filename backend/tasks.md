@@ -69,7 +69,7 @@ Smart App Control blocks venv `.exe` launchers on the main dev machine, so run t
 `chore`, `size:M`
 - **Scope:**
   - `pyproject.toml` with a src layout (`src/assistant/`):
-    - runtime: fastapi, uvicorn, sse-starlette, langgraph, langgraph-checkpoint-sqlite, langchain-anthropic, langchain-mcp-adapters, fastmcp, pinecone, pinecone-text, rank-bm25, pandas, pydantic, pydantic-settings, pyjwt, bcrypt, structlog, tenacity, langsmith, python-frontmatter
+    - runtime: fastapi, uvicorn, sse-starlette, langgraph, langgraph-checkpoint-sqlite, langchain-anthropic, fastmcp, pinecone, pinecone-text, rank-bm25, pandas, pydantic, pydantic-settings, pyjwt, bcrypt, structlog, tenacity, langsmith, python-frontmatter
     - dev group: pytest, pytest-asyncio, respx
     - pytest config: `asyncio_mode = "auto"`, `testpaths = ["tests"]` and a `live` marker that is skipped by default
   - `.python-version` (3.12), `.env.example` with every variable in spec §13, `.gitignore`
@@ -335,7 +335,7 @@ Smart App Control blocks venv `.exe` launchers on the main dev machine, so run t
 `feature`, `size:M`, depends on BE-17
 - **Scope:**
   - `mcp_server/server.py`: a FastMCP server over stdio with `employee_directory`, `service_catalog` and `incident_records`, using JSON data in `mcp_server/data/`
-  - `tools/mcp_client.py`: loads the tools with `langchain-mcp-adapters`
+  - `tools/mcp_client.py`: loads the tools with `fastmcp.Client` (`langchain-mcp-adapters` 0.3.1 doesn't import with `mcp` 2.x)
   - the tools are registered for analyst and admin only
   - an MCP failure becomes a tool error result
 - **Unit tests** (`tests/test_mcp.py`):

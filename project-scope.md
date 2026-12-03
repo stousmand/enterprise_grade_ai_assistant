@@ -21,7 +21,7 @@ Design and implement an enterprise-grade AI Assistant that answers questions fro
 | Sparse search | BM25 via `pinecone-text` BM25Encoder |
 | Reranking | Pinecone Inference `bge-reranker-v2-m3` |
 | Memory | LangGraph `AsyncSqliteSaver` checkpointer + rolling summarization |
-| Tools / MCP | FastMCP server (stdio) + `langchain-mcp-adapters`; pandas for the analysis tool |
+| Tools / MCP | FastMCP server (stdio) + `fastmcp.Client`; pandas for the analysis tool |
 | Auth | Hardcoded users and roles, bcrypt password hashes, JWT |
 | Validation | Pydantic, `pydantic-settings` for configuration |
 | Resilience | `tenacity` retries, `asyncio.wait_for` timeouts, in-memory token-bucket rate limiter |

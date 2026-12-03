@@ -13,21 +13,28 @@ from assistant.api.routes import auth, chat, health
 from assistant.config import Settings, get_settings
 from assistant.errors import register_error_handlers
 from assistant.security.rate_limit import RateLimiter
+from assistant.tools.mcp_client import MCPClient
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Open the checkpointer and build the agent, unless a test passed one in."""
+    """Open the checkpointer and the MCP session and build the agent, unless a test passed one."""
     if app.state.agent is not None:
         yield
         return
     settings: Settings = app.state.settings
-    async with AsyncSqliteSaver.from_conn_string(settings.checkpoint_db) as checkpointer:
-        app.state.agent = build_chat_agent(settings, checkpointer)
-        try:
-            yield
-        finally:
-            app.state.agent = None
+    mcp = MCPClient.from_settings(settings) if settings.mcp_enabled else None
+    mcp_tools = await mcp.tools() if mcp else []
+    try:
+        async with AsyncSqliteSaver.from_conn_string(settings.checkpoint_db) as checkpointer:
+            app.state.agent = build_chat_agent(settings, checkpointer, mcp_tools)
+            try:
+                yield
+            finally:
+                app.state.agent = None
+    finally:
+        if mcp:
+            await mcp.close()
 
 
 def create_app(settings: Settings | None = None, agent: ChatAgent | None = None) -> FastAPI:
