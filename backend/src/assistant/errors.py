@@ -37,6 +37,13 @@ class AssistantError(Exception):
         self.message = message or self.default_message
         super().__init__(self.message)
 
+    def extra_body(self) -> dict[str, Any]:
+        """Fields added to the `{code, message}` body."""
+        return {}
+
+    def headers(self) -> dict[str, str] | None:
+        return None
+
 
 class LLMError(AssistantError):
     status_code = 503
@@ -76,6 +83,23 @@ class ForbiddenError(AssistantError):
     default_message = "You don't have access to this action."
 
 
+class RateLimitedError(AssistantError):
+    """The user's token bucket is empty; `retry_after` is in whole seconds."""
+
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = retry_after
+        super().__init__(f"Too many requests. Please wait {retry_after} seconds.")
+
+    def extra_body(self) -> dict[str, Any]:
+        return {"retry_after": self.retry_after}
+
+    def headers(self) -> dict[str, str]:
+        return {"Retry-After": str(self.retry_after)}
+
+
 class NotConfiguredError(AssistantError):
     """A setting the feature needs (usually a secret) is missing."""
 
@@ -85,9 +109,14 @@ class NotConfiguredError(AssistantError):
 
 
 def error_response(
-    status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    status_code: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
-    return JSONResponse({"code": code, "message": message}, status_code, headers=headers)
+    body = {"code": code, "message": message, **(extra or {})}
+    return JSONResponse(body, status_code, headers=headers)
 
 
 def internal_error_response() -> JSONResponse:
@@ -96,7 +125,9 @@ def internal_error_response() -> JSONResponse:
 
 async def _assistant_error(request: Request, exc: AssistantError) -> JSONResponse:
     log.warning("request_failed", code=exc.code, status=exc.status_code, error=exc.message)
-    return error_response(exc.status_code, exc.code, exc.message)
+    return error_response(
+        exc.status_code, exc.code, exc.message, headers=exc.headers(), extra=exc.extra_body()
+    )
 
 
 async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
