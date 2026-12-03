@@ -153,3 +153,50 @@ def state_for(message: str, user: User = ANALYST, **fields: Any) -> dict[str, An
     state["errors"] = []
     state["findings"] = []
     return {**state, **fields}
+
+
+# --- a fake document store
+
+
+class FakeStore:
+    """Implements `VectorStore`: returns the given chunks and records each search.
+
+    Unlike the real stores it does no namespace filtering, so tests can check that
+    the agent never trusts the store alone.
+    """
+
+    def __init__(self, chunks: list[Any], degraded: bool = False) -> None:
+        self.chunks = chunks
+        self.degraded = degraded
+        self.searches: list[dict[str, Any]] = []
+
+    async def search(self, query, user, top_k=5, filters=None):
+        from assistant.retrieval.search import SearchHit, SearchResult
+        from assistant.security.rbac import namespaces_for
+
+        self.searches.append({"query": query, "user": user, "top_k": top_k, "filters": filters})
+        hits = [
+            SearchHit(chunk=chunk, score=1.0 - i / 10, retrieval_score=0.5)
+            for i, chunk in enumerate(self.chunks[:top_k])
+        ]
+        namespaces = list(namespaces_for(user))
+        return SearchResult(hits=hits, namespaces=namespaces, degraded=self.degraded)
+
+
+def make_chunk(doc_id: str, chunk_index: int = 0, access_level: str = "public", **fields: Any):
+    from datetime import date
+
+    from assistant.retrieval.ingest import Chunk
+
+    values = {
+        "doc_id": doc_id,
+        "chunk_index": chunk_index,
+        "title": f"Title of {doc_id}",
+        "department": "Operations",
+        "document_type": "policy",
+        "access_level": access_level,
+        "created_date": date(2026, 3, 1),
+        "source_path": f"policies/{doc_id.lower()}.md",
+        "text": f"Text of {doc_id} chunk {chunk_index}.",
+    }
+    return Chunk(**{**values, **fields})

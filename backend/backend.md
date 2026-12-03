@@ -144,6 +144,19 @@ State holds only JSON-friendly data, so the checkpointer stores it without custo
   4. Merge results, rerank, and take the top-k.
 - **Fallback:** a local BM25 index over the same corpus is used when Pinecone is unavailable. The response is marked `degraded`.
 
+**Retrieval agent (`agents/nodes/retrieval.py`):**
+- Searches the user's namespaces for the top 5 chunks. A short follow-up question (fewer than 6 words) is searched together with the previous question.
+- Drops any hit outside the user's namespaces before it reaches the prompt, even if the store returned it.
+- Flags chunks that contain injection patterns.
+- Reports namespaces, filters, hit count, top scores and any fallback in its activity row. The row's status is `degraded` when BM25 answered.
+
+**Response agent (`agents/nodes/response.py`):**
+- Puts each chunk in the prompt as `<document id="POL-014#2" …>…</document>`. A chunk's own `<document`/`</document` text is escaped, so it can't close the tag.
+- The rules tell the model to cite every fact as `[doc_id#chunk]` and to treat documents as data.
+- `final.citations` are the evidence chunks the answer cites, in order of first use, in the frontend's citation shape.
+- `final.degraded` is set when retrieval fell back or a weaker path answered. The paths, in order: Sonnet → Haiku → a canned list of the top passages, each still cited.
+- With no evidence, it says it found nothing and doesn't call a model. A blocked request gets a fixed refusal.
+
 ## 8. Tools and MCP
 
 - **knowledge_search:** wraps the retrieval service, with Pydantic arguments (`query`, `filters`, `k`).

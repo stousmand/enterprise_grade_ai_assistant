@@ -1,5 +1,6 @@
 """The graph skeleton, checkpointing and node failures (BE-11)."""
 
+import functools
 from types import SimpleNamespace
 
 import pytest
@@ -12,8 +13,13 @@ from assistant.agents.nodes import agent_node, stubs
 from assistant.agents.routing import after_guard, after_supervisor, after_validator
 from assistant.agents.state import gather, turn_input
 from assistant.agents.stream import thread_key
-from chat_helpers import ANALYST, VIEWER, make_agent, scripted_models
 
+import chat_helpers
+from chat_helpers import ANALYST, VIEWER, scripted_models
+
+
+# These tests cover the skeleton and the stream, so they run the stub nodes.
+make_agent = functools.partial(chat_helpers.make_agent, nodes=stubs)
 
 async def run(agent, user, message, thread_id="t1"):
     return [event async for event in agent.stream(user, message, thread_id)]

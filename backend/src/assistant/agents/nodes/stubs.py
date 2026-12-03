@@ -13,14 +13,10 @@ from langgraph.runtime import Runtime
 from assistant.agents.context import AgentContext
 from assistant.agents.events import activity, token
 from assistant.agents.nodes.base import agent_node
+from assistant.agents.nodes.response import REFUSAL
 from assistant.agents.state import AgentState, last_question
 
 NOT_BUILT = "not built yet"
-
-REFUSAL = (
-    "I can't help with that request. I can answer questions about the bank's "
-    "policies, procedures and systems."
-)
 
 OFFLINE_ANSWER = (
     "The assistant's language model isn't configured, so it can't answer yet. "

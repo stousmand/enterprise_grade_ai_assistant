@@ -168,7 +168,7 @@ def test_blocked_goes_straight_to_the_response_agent():
 def test_a_blocked_request_skips_routing_and_retrieval(settings):
     from fastapi.testclient import TestClient
 
-    from assistant.agents.nodes.stubs import REFUSAL
+    from assistant.agents.nodes.response import REFUSAL
     from assistant.api.main import create_app
 
     agent = make_agent(settings, scripted_models())
