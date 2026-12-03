@@ -13,7 +13,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from assistant.config import Settings
 from assistant.retrieval.search import VectorStore
+from assistant.security.audit import AuditLog
 from assistant.security.auth import User
 
 MAX_DATA_ROWS = 50  # rows of a tool's data kept in state and shown to the model
@@ -25,6 +27,8 @@ class ToolContext:
 
     user: User
     store: VectorStore | None = None
+    settings: Settings | None = None
+    audit: AuditLog | None = None
     # Earlier tool results in this turn, by tool name: what python_analysis reads.
     datasets: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 

@@ -39,6 +39,10 @@ NO_EVIDENCE = (
     "Try rephrasing the question, or ask about a specific policy, system or incident."
 )
 
+CANCELLED = "Cancelled: {action} was rejected, so nothing was changed."
+APPROVED = "Approved and done. {result}"
+TOOLS_INTRO = "The language model is unavailable, so here is what the tools returned:"
+
 NO_MODEL_INTRO = (
     "The language model is unavailable, so here are the most relevant passages "
     "from the documents you can access:"
@@ -139,6 +143,18 @@ def passages_answer(evidence: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def tools_answer(state: AgentState) -> str:
+    """The no-model reply for tool results: an approved action's result, or each tool's line."""
+    pending = state.get("pending_action") or {}
+    if pending.get("status") == "done":
+        return APPROVED.format(result=pending.get("result") or "")
+    lines = [TOOLS_INTRO, ""]
+    for result in state.get("tool_results") or []:
+        outcome = result.get("result") or f"error: {result.get('error')}"
+        lines.append(f"- **{result['tool']}**: {outcome}")
+    return "\n".join(lines)
+
+
 async def _generate(model: BaseChatModel, messages: list[BaseMessage], stream: bool) -> str:
     config = None if stream else {"tags": [NO_STREAM_TAG]}
     answer = ""
@@ -157,7 +173,12 @@ def _finish(answer: str, state: AgentState, **extra: Any) -> dict[str, Any]:
 def _canned(state: AgentState) -> dict[str, Any]:
     """The wrapper's fallback if this node crashes outright."""
     evidence = state.get("evidence", [])
-    answer = passages_answer(evidence) if evidence else NO_EVIDENCE
+    if evidence:
+        answer = passages_answer(evidence)
+    elif state.get("tool_results"):
+        answer = tools_answer(state)
+    else:
+        answer = NO_EVIDENCE
     token(answer)
     return _finish(answer, state, degraded=True)
 
@@ -171,6 +192,12 @@ async def response_agent(state: AgentState, runtime: Runtime[AgentContext]) -> d
         token(REFUSAL)
         activity("response_agent", "done", model="none")
         return {"answer": REFUSAL, "citations": []}
+    pending = state.get("pending_action") or {}
+    if pending.get("status") == "rejected":
+        answer = CANCELLED.format(action=pending["tool"])
+        token(answer)
+        activity("response_agent", "done", model="none")
+        return {"answer": answer, "citations": []}
     if not evidence and not state.get("tool_results"):
         token(NO_EVIDENCE)
         activity("response_agent", "done", model="none")
@@ -196,7 +223,12 @@ async def response_agent(state: AgentState, runtime: Runtime[AgentContext]) -> d
                 extra["degraded"] = True
             return _finish(answer, state, **extra)
 
-    answer = passages_answer(evidence) if evidence else NO_EVIDENCE
+    if evidence:
+        answer = passages_answer(evidence)
+    elif state.get("tool_results"):
+        answer = tools_answer(state)
+    else:
+        answer = NO_EVIDENCE
     token(answer)
     activity("response_agent", "degraded", model="none")
     return _finish(answer, state, degraded=True, **({"errors": errors} if errors else {}))

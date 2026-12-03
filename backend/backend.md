@@ -58,6 +58,7 @@ These are produced from `graph.astream(stream_mode=["updates", "messages", "cust
 - **`activity`:** nodes publish them through `get_stream_writer()` (`agents/events.activity()`), stamped with an ISO 8601 `ts`.
 - **`token`:** LLM chunks from the `response_agent` node only, so routing, guard and validator calls never reach the user. Canned text (for example the reply when no model is configured) is published as custom `token` chunks.
 - **`interrupt`:** the `__interrupt__` update, with the client's `thread_id`.
+- **Resume:** `POST /chat/resume {thread_id, approved}` continues the thread with `Command(resume={"approved": ...})` and streams the rest of the turn. `approved` must be a JSON boolean. A thread with nothing waiting gets a plain `409 {code: "nothing_to_resume"}` before any stream. Threads are keyed by user, so nobody can resume someone else's.
 - **`final`:** built from the checkpointed state after the run. `run_id` is the LangGraph run's ID. `trace_url` stays `null` until the LangSmith link is wired.
 - **`error`:** a refused tool call ends the stream with `{code: "forbidden"}`; any other exception that escapes the graph ends it with `{code: "internal_error"}`, never a broken stream.
 
@@ -195,7 +196,8 @@ As built (`agents/rlm/`):
 - **python_analysis:** pandas over the rows earlier tools returned in the same turn, run in the same AST sandbox as the RLM plans. The plan calls `rows(name)`, `where`, `count_by`, `group_mean`, `describe`, `top` and `columns`; these run pandas and return plain lists and dicts, so pandas' own methods (`to_csv`, `eval`, `read_*`…) stay out of the plan's reach.
 - **MCP server (`mcp_server/server.py`):** dummy JSON data in `mcp_server/data/` exposed as tools: `employee_directory(query, limit)`, `service_catalog(service, owner_team, limit)` and `incident_records(service, severity, since, limit)`. It runs as the app's child process over stdio (`python -m assistant.mcp_server`, or `MCP_SERVER_COMMAND`), has no notion of users and holds nothing restricted.
 - **MCP client (`tools/mcp_client.py`):** at startup the lifespan opens one session, lists the server's tools and registers each as a tool with the server's own JSON schema; the server validates the arguments. RBAC gives them to analysts and admins only. Any MCP failure (server down, crash, tool error) comes back as an error result, never an exception, and the session is reopened on the next call. If the server can't be reached at startup, the app runs without the MCP tools.
-- **Admin tools:** `reindex_documents` and `view_audit_log`. Both require HITL approval.
+- **Admin tools (`tools/admin_tools.py`):** `reindex_documents(namespaces, reason)` re-reads the corpus and rebuilds the local index for those namespaces (Pinecone's vectors are rebuilt by `scripts/ingest.py`). `view_audit_log(since, limit)` reads the in-memory audit log (`security/audit.py`) of tool calls, refusals and approval decisions; `since` is `last N hours|days|weeks` or a date. Both need HITL approval.
+- **HITL:** when the model calls an admin tool, the tool agent checks the role and the arguments (a non-admin gets `forbidden` here, before any interrupt), records the call in `pending_action` with status `awaiting` and stops. `hitl` calls `interrupt({action, args})`. On resume it records `approved` (only an explicit `true`) or `rejected` and goes back to the tool agent: approved runs the call (RBAC is checked again), and rejected ends with "Cancelled: {action} was rejected, so nothing was changed." If `hitl` itself fails, the action counts as rejected. Without a model, the tool agent requests `reindex_documents` or `view_audit_log` when the message names them.
 - **Timeouts:** every tool call is wrapped in `asyncio.wait_for` and has a configured timeout.
 
 ## 9. Memory
@@ -296,10 +298,10 @@ backend/
   src/assistant/
     config.py  logging.py  errors.py
     api/main.py  api/routes/{auth,health,chat,feedback,admin}.py
-    security/{auth,rbac,rate_limit,guards,pii,sandbox}.py
+    security/{auth,rbac,rate_limit,guards,pii,sandbox,audit}.py
     retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py
     agents/{state,graph,events,stream,context,llm,factory}.py  agents/nodes/*.py  agents/rlm/*.py
-    tools/{knowledge_search,python_analysis,mcp_client,admin_tools,registry}.py
+    tools/{base,knowledge_search,python_analysis,mcp_client,admin_tools,registry}.py
     mcp_server/{server,__main__}.py  mcp_server/data/*.json
   data/docs/{policies,architecture,runbooks,incidents,product,meetings}/*.md
   scripts/{ingest,eval}.py

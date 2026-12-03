@@ -1,15 +1,15 @@
-"""`POST /chat/stream`: run the agent for a message and stream SSE events (spec §3)."""
+"""`POST /chat/stream` and `POST /chat/resume`: run the agent and stream SSE events (spec §3)."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sse_starlette import EventSourceResponse
 
 from assistant.agents.events import Event
 from assistant.agents.stream import ChatAgent
-from assistant.errors import NotConfiguredError
+from assistant.errors import NotConfiguredError, NothingToResumeError
 from assistant.security.rate_limit import RateLimitedUser
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -24,6 +24,11 @@ THREAD_ID_PATTERN = r"^[A-Za-z0-9._-]{1,128}$"
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_BODY_MESSAGE)
     thread_id: str = Field(pattern=THREAD_ID_PATTERN)
+
+
+class ResumeRequest(BaseModel):
+    thread_id: str = Field(pattern=THREAD_ID_PATTERN)
+    approved: StrictBool
 
 
 def chat_agent(request: Request) -> ChatAgent:
@@ -46,3 +51,14 @@ async def sse(events: AsyncIterator[Event]) -> AsyncIterator[dict[str, Any]]:
 async def stream(body: ChatRequest, user: RateLimitedUser, agent: Agent) -> EventSourceResponse:
     """Auth and the rate limit run first, so 401 and 429 are plain JSON responses."""
     return EventSourceResponse(sse(agent.stream(user, body.message, body.thread_id)))
+
+
+@router.post("/resume")
+async def resume(body: ResumeRequest, user: RateLimitedUser, agent: Agent) -> EventSourceResponse:
+    """Approve or reject the admin action the thread is waiting on, and stream the rest.
+
+    A thread with nothing waiting gets a plain `409 nothing_to_resume`, before any stream.
+    """
+    if await agent.pending_action(user, body.thread_id) is None:
+        raise NothingToResumeError()
+    return EventSourceResponse(sse(agent.resume(user, body.thread_id, body.approved)))

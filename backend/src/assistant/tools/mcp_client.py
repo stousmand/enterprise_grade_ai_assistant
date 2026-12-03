@@ -29,7 +29,8 @@ from assistant.tools.base import ToolContext, ToolOutput, ToolSpec
 log = structlog.get_logger(__name__)
 
 BUILT_IN_SERVER = [sys.executable, "-m", "assistant.mcp_server"]
-START_TIMEOUT_SECONDS = 20.0
+START_TIMEOUT_SECONDS = 20.0  # to start the server and list its tools
+CLOSE_TIMEOUT_SECONDS = 5.0
 
 # What one record is called, for the activity row's summary ("3 employees found").
 NOUNS = {
@@ -78,9 +79,10 @@ class MCPClient:
             await self._close()
             stack = AsyncExitStack()
             try:
-                client = await stack.enter_async_context(self._connect())
+                async with asyncio.timeout(START_TIMEOUT_SECONDS):
+                    client = await stack.enter_async_context(self._connect())
             except BaseException:
-                await stack.aclose()
+                await self._shut(stack)
                 raise
             self._stack, self._client = stack, client
             return client
@@ -88,10 +90,15 @@ class MCPClient:
     async def _close(self) -> None:
         stack, self._stack, self._client = self._stack, None, None
         if stack is not None:
-            try:
+            await self._shut(stack)
+
+    @staticmethod
+    async def _shut(stack: AsyncExitStack) -> None:
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
                 await stack.aclose()
-            except Exception as exc:  # a dead server can fail its own shutdown
-                log.warning("mcp_close_failed", error=type(exc).__name__)
+        except Exception as exc:  # a dead or stuck server can fail its own shutdown
+            log.warning("mcp_close_failed", error=type(exc).__name__)
 
     async def close(self) -> None:
         async with self._lock:

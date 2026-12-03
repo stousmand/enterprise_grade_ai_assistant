@@ -7,7 +7,7 @@ with any other namespace that has the same names.
 from assistant.agents.nodes.guard import input_guard
 from assistant.agents.nodes.response import response_agent
 from assistant.agents.nodes.retrieval import retrieval_agent
-from assistant.agents.nodes.stubs import hitl
+from assistant.agents.nodes.hitl import hitl
 from assistant.agents.nodes.supervisor import supervisor
 from assistant.agents.nodes.tools import tool_agent
 from assistant.agents.nodes.validator import validator

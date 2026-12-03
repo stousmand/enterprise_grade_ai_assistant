@@ -22,6 +22,7 @@ from typing import Any
 import structlog
 from langchain_core.messages import AIMessageChunk
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 
 from assistant.agents.context import AgentContext
 from assistant.agents.events import (
@@ -116,6 +117,21 @@ class ChatAgent:
     async def stream(self, user: User, message: str, thread_id: str) -> AsyncIterator[Event]:
         """Run one turn and yield its events, ending with `final`, `interrupt` or `error`."""
         async for event in self._run(turn_input(user, message), user, thread_id):
+            yield event
+
+    async def pending_action(self, user: User, thread_id: str) -> dict[str, Any] | None:
+        """The `{action, args}` the thread is waiting on, or None if it isn't interrupted."""
+        snapshot = await self.graph.aget_state(
+            {"configurable": {"thread_id": thread_key(user, thread_id)}}
+        )
+        for pending in snapshot.interrupts:
+            return pending.value if isinstance(pending.value, dict) else {}
+        return None
+
+    async def resume(self, user: User, thread_id: str, approved: bool) -> AsyncIterator[Event]:
+        """Continue an interrupted thread with the admin's decision (BE-19)."""
+        log.info("chat_resume", thread_id=thread_id, approved=approved)
+        async for event in self._run(Command(resume={"approved": approved}), user, thread_id):
             yield event
 
     async def _run(self, graph_input: Any, user: User, thread_id: str) -> AsyncIterator[Event]:

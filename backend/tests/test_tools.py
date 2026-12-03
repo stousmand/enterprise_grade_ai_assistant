@@ -73,7 +73,10 @@ def test_role_tools_match_the_spec_table():
     [
         (VIEWER, ["knowledge_search"]),
         (ANALYST, ["knowledge_search", "python_analysis"]),
-        (ADMIN, ["knowledge_search", "python_analysis"]),
+        (
+            ADMIN,
+            ["knowledge_search", "python_analysis", "reindex_documents", "view_audit_log"],
+        ),
     ],
 )
 def test_the_registry_binds_only_the_roles_tools(user, expected):

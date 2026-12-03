@@ -83,6 +83,14 @@ class ForbiddenError(AssistantError):
     default_message = "You don't have access to this action."
 
 
+class NothingToResumeError(AssistantError):
+    """`POST /chat/resume` on a thread with no action waiting for approval."""
+
+    status_code = 409
+    code = "nothing_to_resume"
+    default_message = "There's no action waiting for approval in this conversation."
+
+
 class RateLimitedError(AssistantError):
     """The user's token bucket is empty; `retry_after` is in whole seconds."""
 

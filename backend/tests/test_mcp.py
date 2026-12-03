@@ -18,6 +18,8 @@ from chat_helpers import ADMIN, ANALYST, VIEWER, call_node, scripted_models, sta
 from fake_llm import ScriptedChatModel, replies, tool_call
 
 MCP_TOOLS = ["employee_directory", "incident_records", "service_catalog"]
+BUILT_IN = ["knowledge_search", "python_analysis", "reindex_documents", "view_audit_log"]
+ADMIN_TOOLS = ["reindex_documents", "view_audit_log"]
 
 
 async def call_server(tool, **args):
@@ -194,8 +196,9 @@ async def test_a_viewer_never_has_the_mcp_tools_bound():
     bind_tools(model, ANALYST, tools)
     bind_tools(model, ADMIN, tools)
 
-    every = sorted(["knowledge_search", "python_analysis", *MCP_TOOLS])
-    assert model.bound == [["knowledge_search"], every, every]
+    analyst = sorted(["knowledge_search", "python_analysis", *MCP_TOOLS])
+    admin = sorted([*analyst, *ADMIN_TOOLS])
+    assert model.bound == [["knowledge_search"], analyst, admin]
     assert [spec.name for spec in available_tools(VIEWER, tools)] == ["knowledge_search"]
 
 
@@ -278,7 +281,7 @@ def test_the_app_loads_the_mcp_tools_at_startup(settings):
     app = create_app(settings)
     with TestClient(app):
         tools = app.state.agent.context.tools
-        assert sorted(tools) == sorted(["knowledge_search", "python_analysis", *MCP_TOOLS])
+        assert sorted(tools) == sorted([*BUILT_IN, *MCP_TOOLS])
 
 
 def test_the_app_starts_without_mcp_when_it_is_disabled(settings):
@@ -288,4 +291,16 @@ def test_the_app_starts_without_mcp_when_it_is_disabled(settings):
 
     app = create_app(settings.model_copy(update={"mcp_enabled": False}))
     with TestClient(app):
-        assert sorted(app.state.agent.context.tools) == ["knowledge_search", "python_analysis"]
+        assert sorted(app.state.agent.context.tools) == BUILT_IN
+
+
+async def test_a_server_that_never_answers_times_out_at_startup(monkeypatch):
+    from assistant.tools import mcp_client
+
+    monkeypatch.setattr(mcp_client, "START_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(mcp_client, "CLOSE_TIMEOUT_SECONDS", 0.5)
+    hang = "import time; time.sleep(30)"
+    client = MCPClient(lambda: Client(StdioTransport(command=sys.executable, args=["-c", hang])))
+
+    assert await client.tools() == []
+    await client.close()

@@ -23,7 +23,9 @@ def after_supervisor(state: AgentState) -> str:
 
 
 def after_tool(state: AgentState) -> str:
-    return "hitl" if state.get("pending_action") else "response_agent"
+    """An admin tool waiting for approval goes to `hitl`; anything else gets answered."""
+    pending = state.get("pending_action") or {}
+    return "hitl" if pending.get("status") == "awaiting" else "response_agent"
 
 
 def after_validator(state: AgentState) -> str:
