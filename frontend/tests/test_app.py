@@ -4,6 +4,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from auth import SESSION_EXPIRED
+from components.sidebar import SIGNED_OUT
 from config import get_settings
 
 
@@ -11,6 +12,7 @@ from config import get_settings
 def app(monkeypatch) -> AppTest:
     monkeypatch.setenv("USE_MOCK_API", "true")
     monkeypatch.setenv("MOCK_STREAM_DELAY", "0")
+    monkeypatch.delenv("LANGSMITH_PROJECT_URL", raising=False)
     get_settings.cache_clear()
     at = AppTest.from_file("../app.py", default_timeout=10)
     at.run()
@@ -67,3 +69,70 @@ def test_a_401_returns_to_login_with_a_notice(app):
     assert len(app.chat_input) == 0
     assert app.text_input(key="login_username")
     assert [i.value for i in app.info] == [SESSION_EXPIRED]
+
+
+# --- sidebar (FE-8)
+
+
+def sidebar_text(at: AppTest) -> str:
+    parts = [m.value for m in at.sidebar.markdown] + [c.value for c in at.sidebar.caption]
+    return "\n".join(parts)
+
+
+def trace_button_url(at: AppTest) -> str | None:
+    buttons = at.sidebar.get("link_button")
+    return buttons[0].proto.url if buttons else None
+
+
+def test_sidebar_shows_user_role_mock_badge_and_thread(app):
+    sign_in(app, "admin", "admin123")
+
+    text = sidebar_text(app)
+    assert "admin" in text
+    assert "Administrator" in text
+    assert app.session_state["thread_id"] in text
+    assert "Mock API" in text  # st.badge renders as markdown
+
+
+def test_trace_link_follows_each_answer(app):
+    sign_in(app, "analyst", "analyst123")
+    assert trace_button_url(app) is None
+    assert "No trace yet." in sidebar_text(app)
+
+    app.chat_input[0].set_value("dispute policy").run()
+    first = trace_button_url(app)
+    app.chat_input[0].set_value("and for business accounts?").run()
+    second = trace_button_url(app)
+
+    assert first and second
+    assert second == app.session_state["last_trace_url"]
+    assert first != second
+
+
+def test_new_conversation_changes_the_thread_and_clears_history(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("dispute policy").run()
+    old_thread = app.session_state["thread_id"]
+
+    app.sidebar.button(key="new_conversation").click().run()
+
+    assert not app.exception
+    assert app.session_state["thread_id"] != old_thread
+    assert app.session_state["messages"] == []
+    assert app.session_state["last_trace_url"] is None
+    assert app.session_state["token"]
+    assert app.session_state["thread_id"] in sidebar_text(app)
+
+
+def test_log_out_returns_to_login_with_state_cleared(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("dispute policy").run()
+
+    app.sidebar.button(key="logout").click().run()
+
+    assert not app.exception
+    assert len(app.chat_input) == 0
+    assert app.text_input(key="login_username")
+    assert [i.value for i in app.info] == [SIGNED_OUT]
+    for key in ("token", "username", "role", "client", "last_trace_url"):
+        assert app.session_state[key] is None

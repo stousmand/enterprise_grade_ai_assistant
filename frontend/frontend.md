@@ -178,6 +178,8 @@ With `USE_MOCK_API=true`, sign in as `viewer` / `viewer123`, `analyst` / `analys
 | "summarize", "root cause", "outage" | RLM research with batched sub-agents |
 | anything else | Cited policy answer (simple RAG) |
 
+Every mock answer carries a made-up `trace_url` for its run, so the sidebar's trace link changes per answer. It is `LANGSMITH_PROJECT_URL/r/<run_id>` when that setting is set, otherwise `https://smith.langchain.com/mock-run/<run_id>`. Neither opens a real trace.
+
 Under Docker Compose, the `ui` service reaches the API at `http://api:8000`.
 
 ## 9. Out of scope
