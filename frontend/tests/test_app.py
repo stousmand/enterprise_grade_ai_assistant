@@ -206,3 +206,46 @@ def test_admin_action_shows_waiting_for_approval(app):
 
     assert not app.exception
     assert any("reindex_documents" in i.value for i in app.info)
+
+
+# --- citations and feedback (FE-10)
+
+
+def test_one_expander_per_citation(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    citations = app.session_state["messages"][-1].citations
+    assert citations
+    assert len(app.expander) == len(citations)
+    assert app.expander[0].label.startswith(f"{citations[0].doc_id}#{citations[0].chunk_index} · ")
+    assert citations[0].excerpt in app.expander[0].markdown[0].value
+
+
+def test_thumbs_down_with_a_comment_is_sent_once(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("dispute policy").run()
+    run_id = app.session_state["messages"][-1].run_id
+
+    app.feedback[0].set_value(0).run()
+    app.text_input(key=f"comment-{run_id}").input("Missing a source").run()
+    app.button(key=f"send-{run_id}").click().run()
+
+    assert not app.exception
+    feedback = app.session_state["client"].feedback
+    assert [(f.run_id, f.score, f.comment) for f in feedback] == [(run_id, 0, "Missing a source")]
+    assert "Thanks for your feedback." in [t.value for t in app.toast]
+
+    app.run()  # a rated answer shows the thanks instead of the widget
+    assert len(app.feedback) == 0
+    assert "Thanks for your feedback." in [c.value for c in app.caption]
+
+
+def test_history_survives_using_the_feedback_widget(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("dispute policy").run()
+
+    app.feedback[0].set_value(1).run()
+
+    assert len(app.chat_message) == 2

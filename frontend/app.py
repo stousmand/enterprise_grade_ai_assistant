@@ -52,7 +52,7 @@ with activity:
 
 with chat:
     st.subheader("Chat")
-    chat_view.render_history(state.messages)
+    chat_view.render_history(state.messages, state, client)
     if state.pending_interrupt:
         chat_view.render_pending(state.pending_interrupt)
     live = st.container()  # the turn being streamed, above the input
