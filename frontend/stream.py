@@ -86,19 +86,15 @@ def _fail(turn: Turn, state: State, error: ErrorEvent) -> None:
     turn.done = True
 
 
-def send_prompt(state: State, client: Client, prompt: str) -> Iterator[Turn]:
-    """Send `prompt` on the current thread; yield the turn after every event.
+def stream_turn(state: State, turn: Turn, events: Iterator[Event]) -> Iterator[Turn]:
+    """Apply a stream's events to `turn`, yielding it after each one.
 
-    A new prompt starts a fresh activity log and replaces any pending approval.
     A 401 logs out; any other `ApiError` (such as a dropped stream) ends the turn
-    with an error message that keeps the partial answer.
+    with an error message that keeps the partial answer. A stream that ends with
+    no final, interrupt or error is reported as cut off.
     """
-    state["messages"].append(Message(role="user", content=prompt))
-    state["activity"] = []
-    state["pending_interrupt"] = None
-    turn = Turn(prompt=prompt)
     try:
-        for event in client.stream_chat(prompt, state["thread_id"]):
+        for event in events:
             apply_event(turn, state, event)
             yield turn
     except ApiError as error:
@@ -111,6 +107,17 @@ def send_prompt(state: State, client: Client, prompt: str) -> Iterator[Turn]:
         yield turn
         return
     if not turn.done:
-        # The stream ended without final, interrupt or error.
         _fail(turn, state, ErrorEvent(code="bad_response", message="The answer was cut off."))
         yield turn
+
+
+def send_prompt(state: State, client: Client, prompt: str) -> Iterator[Turn]:
+    """Send `prompt` on the current thread; yield the turn after every event.
+
+    A new prompt starts a fresh activity log and replaces any pending approval.
+    """
+    state["messages"].append(Message(role="user", content=prompt))
+    state["activity"] = []
+    state["pending_interrupt"] = None
+    turn = Turn(prompt=prompt)
+    yield from stream_turn(state, turn, client.stream_chat(prompt, state["thread_id"]))
