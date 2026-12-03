@@ -1,0 +1,109 @@
+"""Helpers for the agent and chat-stream tests: build an agent, call the API, read SSE."""
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi.testclient import TestClient
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
+
+from assistant.agents.context import AgentContext
+from assistant.agents.graph import build_graph
+from assistant.agents.llm import Models
+from assistant.agents.stream import ChatAgent
+from assistant.config import Settings
+from assistant.retrieval.ingest import Catalog
+from assistant.retrieval.search import VectorStore
+from assistant.security.auth import User, create_access_token
+from fake_llm import ScriptedChatModel, replies
+
+VIEWER = User(username="viewer", role="viewer")
+ANALYST = User(username="analyst", role="analyst")
+ADMIN = User(username="admin", role="admin")
+
+
+def scripted_models(fast: Any = "{}", smart: Any = "A scripted answer.") -> Models:
+    """Fast and smart scripted models; each argument is a reply function or a fixed reply."""
+
+    def model(reply: Any) -> ScriptedChatModel:
+        return ScriptedChatModel(reply=reply if callable(reply) else replies(reply))
+
+    return Models(fast=model(fast), smart=model(smart))
+
+
+def make_agent(
+    settings: Settings,
+    models: Models | None = None,
+    store: VectorStore | None = None,
+    catalog: Catalog | None = None,
+    checkpointer: BaseCheckpointSaver | None = None,
+    nodes: Any = None,
+) -> ChatAgent:
+    context = AgentContext(settings=settings, models=models, store=store, catalog=catalog)
+    kwargs = {"nodes": nodes} if nodes is not None else {}
+    graph = build_graph(checkpointer or InMemorySaver(), **kwargs)
+    return ChatAgent(graph, context)
+
+
+def bearer(settings: Settings, user: User) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user, settings)}"}
+
+
+@dataclass
+class Sse:
+    event: str
+    data: dict[str, Any]
+
+
+def parse_sse(body: str) -> list[Sse]:
+    """The events in an SSE body; comment lines (keep-alive pings) are skipped."""
+    events = []
+    for frame in body.replace("\r\n", "\n").split("\n\n"):
+        name, data = None, []
+        for line in frame.split("\n"):
+            if line.startswith("event:"):
+                name = line[len("event:") :].strip()
+            elif line.startswith("data:"):
+                data.append(line[len("data:") :].strip())
+        if name:
+            events.append(Sse(name, json.loads("\n".join(data))))
+    return events
+
+
+def chat(
+    client: TestClient,
+    settings: Settings,
+    message: str,
+    thread_id: str = "t1",
+    user: User = ANALYST,
+) -> list[Sse]:
+    response = client.post(
+        "/chat/stream",
+        json={"message": message, "thread_id": thread_id},
+        headers=bearer(settings, user),
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return parse_sse(response.text)
+
+
+def names(events: list[Sse]) -> list[str]:
+    return [event.event for event in events]
+
+
+def activity_nodes(events: list[Sse], status: str | None = None) -> list[str]:
+    return [
+        e.data["node"]
+        for e in events
+        if e.event == "activity" and (status is None or e.data["status"] == status)
+    ]
+
+
+def answer_text(events: list[Sse]) -> str:
+    return "".join(e.data["text"] for e in events if e.event == "token")
+
+
+def final(events: list[Sse]) -> dict[str, Any]:
+    (event,) = [e for e in events if e.event == "final"]
+    return event.data

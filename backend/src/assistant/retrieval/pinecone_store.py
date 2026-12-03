@@ -11,7 +11,7 @@ from typing import Any, Literal
 import structlog
 
 from assistant.config import Settings
-from assistant.errors import NotConfiguredError
+from assistant.errors import NotConfiguredError, VectorStoreError
 from assistant.retrieval.bm25 import BM25Encoder, SparseVector
 from assistant.retrieval.ingest import Chunk
 from assistant.retrieval.search import Embedder, SearchHit
@@ -105,6 +105,25 @@ def pinecone_client(settings: Settings) -> Any:
     from pinecone import Pinecone
 
     return Pinecone(api_key=settings.pinecone_api_key.get_secret_value())
+
+
+def open_index(client: Any, name: str) -> Any:
+    """The named index for querying. Never creates anything.
+
+    Raises `VectorStoreError` if the index is missing or empty, so a server
+    started before `scripts/ingest.py --upload` uses the local fallback instead of
+    answering from an empty index.
+    """
+    if not client.has_index(name):
+        raise VectorStoreError(f"Pinecone index {name!r} doesn't exist; run ingest.py --upload.")
+    index = client.Index(name=name)
+    stats = index.describe_index_stats()
+    count = getattr(stats, "total_vector_count", None)
+    if count is None and isinstance(stats, dict):
+        count = stats.get("total_vector_count")
+    if not count:
+        raise VectorStoreError(f"Pinecone index {name!r} is empty; run ingest.py --upload.")
+    return index
 
 
 def ensure_index(client: Any, name: str) -> Any:

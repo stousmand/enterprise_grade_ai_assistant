@@ -1,0 +1,20 @@
+"""What every node can use besides the state: models, the store, the catalog.
+
+The graph receives it as LangGraph's run context (`Runtime[AgentContext]`), so
+none of it is checkpointed and tests can pass fakes.
+"""
+
+from dataclasses import dataclass
+
+from assistant.agents.llm import Models
+from assistant.config import Settings
+from assistant.retrieval.ingest import Catalog
+from assistant.retrieval.search import VectorStore
+
+
+@dataclass(frozen=True)
+class AgentContext:
+    settings: Settings
+    models: Models | None = None  # None: no API key, so nodes use their non-LLM paths
+    store: VectorStore | None = None
+    catalog: Catalog | None = None
