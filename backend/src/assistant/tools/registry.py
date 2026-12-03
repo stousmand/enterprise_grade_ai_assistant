@@ -13,17 +13,24 @@ from typing import Any
 import structlog
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable
+from pydantic import BaseModel
 
 from assistant.errors import ToolTimeout
 from assistant.security.auth import User
 from assistant.security.rbac import authorize, tools_for
-from assistant.tools import knowledge_search, python_analysis
+from assistant.tools import admin_tools, knowledge_search, python_analysis
 from assistant.tools.base import ToolContext, ToolOutput, ToolSpec
 
 log = structlog.get_logger(__name__)
 
 REGISTRY: dict[str, ToolSpec] = {
-    spec.name: spec for spec in (knowledge_search.SPEC, python_analysis.SPEC)
+    spec.name: spec
+    for spec in (
+        knowledge_search.SPEC,
+        python_analysis.SPEC,
+        admin_tools.REINDEX,
+        admin_tools.AUDIT_LOG,
+    )
 }
 
 
@@ -45,6 +52,21 @@ def bind_tools(
     return model.bind_tools([spec.schema() for spec in available_tools(user, registry)])
 
 
+def check_call(
+    name: str,
+    args: dict[str, Any],
+    user: User,
+    registry: Mapping[str, ToolSpec] | None = None,
+) -> tuple[ToolSpec, BaseModel]:
+    """Authorize and validate a call without running it (for one that needs approval)."""
+    authorize(user, name)
+    registry = REGISTRY if registry is None else registry
+    spec = registry.get(name)
+    if spec is None:
+        raise ToolUnavailable(f"{name} isn't available right now")
+    return spec, spec.args.model_validate(args)
+
+
 async def run_tool(
     name: str,
     args: dict[str, Any],
@@ -57,12 +79,7 @@ async def run_tool(
     Raises `ForbiddenError` (role), `pydantic.ValidationError` (arguments),
     `ToolUnavailable`, `ToolTimeout`, or whatever the tool raised.
     """
-    authorize(context.user, name)
-    registry = REGISTRY if registry is None else registry
-    spec = registry.get(name)
-    if spec is None:
-        raise ToolUnavailable(f"{name} isn't available right now")
-    parsed = spec.args.model_validate(args)
+    spec, parsed = check_call(name, args, context.user, registry)
     try:
         return await asyncio.wait_for(spec.run(context, parsed), timeout=timeout)
     except TimeoutError:

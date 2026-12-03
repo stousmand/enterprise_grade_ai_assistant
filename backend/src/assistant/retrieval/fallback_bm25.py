@@ -139,6 +139,18 @@ class FallbackStore:
         result = await self.fallback.search(query, user, top_k, filters)
         return result.model_copy(update={"degraded": True})
 
+    def rebuild_local(self, chunks: Sequence[Chunk], namespaces: Sequence[str]) -> list[Chunk]:
+        """Swap in `chunks` for these namespaces in the local index; others are kept.
+
+        Returns the new index's chunks. Pinecone isn't touched (scripts/ingest.py).
+        """
+        wanted = set(namespaces)
+        kept = [chunk for chunk in self.fallback.chunks if chunk.access_level not in wanted]
+        fresh = [chunk for chunk in chunks if chunk.access_level in wanted]
+        self.fallback = LocalBM25Store(kept + fresh)
+        log.info("local_index_rebuilt", namespaces=sorted(wanted), chunks=len(fresh))
+        return self.fallback.chunks
+
 
 def build_vector_store(settings: Settings, chunks: Sequence[Chunk]) -> FallbackStore:
     """Pinecone with the local fallback; the local index alone if Pinecone can't be set up."""
