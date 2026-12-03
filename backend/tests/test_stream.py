@@ -1,6 +1,7 @@
 """`POST /chat/stream` and the SSE event mapping (BE-11)."""
 
 import asyncio
+import functools
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -14,6 +15,8 @@ from assistant.agents.nodes import agent_node, stubs
 from assistant.agents.stream import NO_STREAM_TAG, to_events
 from assistant.api.main import create_app
 from assistant.config import RateLimit
+
+import chat_helpers
 from chat_helpers import (
     ADMIN,
     ANALYST,
@@ -22,11 +25,13 @@ from chat_helpers import (
     bearer,
     chat,
     final,
-    make_agent,
     names,
     parse_sse,
     scripted_models,
 )
+
+# These tests cover the skeleton and the stream, so they run the stub nodes.
+make_agent = functools.partial(chat_helpers.make_agent, nodes=stubs)
 
 # Field names per event, as in frontend.md §5.
 CONTRACT = {
@@ -253,6 +258,8 @@ def test_the_lifespan_builds_a_working_agent_without_keys(settings):
     with TestClient(create_app(offline)) as client:
         events = chat(client, offline, "How long do customers have to dispute a card payment?")
 
+    data = final(events)
     assert names(events)[-1] == "final"
-    assert final(events)["answer"] == stubs.OFFLINE_ANSWER
-    assert final(events)["degraded"] is True
+    assert data["degraded"] is True  # local BM25 and no model
+    assert data["answer"].startswith("The language model is unavailable")
+    assert data["citations"] and data["citations"][0]["doc_id"]

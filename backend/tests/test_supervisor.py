@@ -10,7 +10,16 @@ from assistant.agents.context import AgentContext
 from assistant.agents.nodes.supervisor import route_by_keywords, supervisor
 from assistant.agents.routing import INTENT_ROUTES, after_supervisor
 from assistant.api.main import create_app
-from chat_helpers import activity_nodes, call_node, chat, make_agent, scripted_models, state_for
+from chat_helpers import (
+    FakeStore,
+    activity_nodes,
+    call_node,
+    chat,
+    make_agent,
+    make_chunk,
+    scripted_models,
+    state_for,
+)
 from fake_llm import replies
 
 
@@ -124,7 +133,8 @@ async def test_without_a_model_keywords_route(settings, monkeypatch):
     ],
 )
 def test_the_graph_runs_the_routed_agent(settings, intent, agent_node):
-    agent = make_agent(settings, scripted_models(fast=routing_reply(intent)))
+    store = FakeStore([make_chunk("POL-001")])
+    agent = make_agent(settings, scripted_models(fast=routing_reply(intent)), store=store)
     events = chat(TestClient(create_app(settings, agent=agent)), settings, "A question")
 
     done = activity_nodes(events, "done")
@@ -134,7 +144,7 @@ def test_the_graph_runs_the_routed_agent(settings, intent, agent_node):
 
 
 def test_a_blocked_intent_from_the_router_answers_with_the_refusal(settings):
-    from assistant.agents.nodes.stubs import REFUSAL
+    from assistant.agents.nodes.response import REFUSAL
 
     agent = make_agent(settings, scripted_models(fast=routing_reply("blocked")))
     events = chat(TestClient(create_app(settings, agent=agent)), settings, "Something odd")

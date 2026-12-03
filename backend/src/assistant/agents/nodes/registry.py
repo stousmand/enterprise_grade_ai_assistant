@@ -5,14 +5,9 @@ with any other namespace that has the same names.
 """
 
 from assistant.agents.nodes.guard import input_guard
-from assistant.agents.nodes.stubs import (
-    hitl,
-    research_agent,
-    response_agent,
-    retrieval_agent,
-    tool_agent,
-    validator,
-)
+from assistant.agents.nodes.response import response_agent
+from assistant.agents.nodes.retrieval import retrieval_agent
+from assistant.agents.nodes.stubs import hitl, research_agent, tool_agent, validator
 from assistant.agents.nodes.supervisor import supervisor
 
 __all__ = [

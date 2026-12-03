@@ -115,3 +115,16 @@ def check_rules(text: str) -> RuleResult:
     if WARNING_SIGNS.search(folded):
         return RuleResult("unsure", "warning_sign")
     return RuleResult("allowed", "no_rule_matched")
+
+
+def find_injection(text: str) -> str | None:
+    """The reason if `text` contains an injection or exfiltration pattern, else None.
+
+    Used on retrieved documents (spec §10): no length or charset limits, only
+    the patterns, so instruction-like text inside a document can be flagged.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    for reason, pattern in BLOCK_PATTERNS:
+        if pattern.search(folded):
+            return reason
+    return None
