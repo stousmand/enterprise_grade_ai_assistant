@@ -10,8 +10,8 @@ from typing import Any
 
 State = MutableMapping[str, Any]
 
-# Who is signed in; cleared on logout.
-AUTH_KEYS = ("token", "username", "role")
+# Who is signed in, and the client holding their token; cleared on logout.
+AUTH_KEYS = ("token", "username", "role", "client")
 
 # The current conversation; reset by "New conversation" and on logout.
 CONVERSATION_KEYS = (

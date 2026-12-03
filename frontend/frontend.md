@@ -145,6 +145,7 @@ frontend/
   api_client.py     # httpx calls: login, stream, resume, feedback
   mock_client.py    # scripted stand-in for the backend
   state.py          # session-state defaults, new conversation, logout
+  auth.py           # client choice, login, logging out on 401
   components/
     chat.py         # message rendering, citations, feedback, error messages
     activity.py     # timeline formatting and rendering
