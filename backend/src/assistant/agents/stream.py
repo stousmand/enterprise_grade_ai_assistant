@@ -10,8 +10,9 @@ of chunk, mapped like this:
 | messages | an LLM chunk from the `response_agent` node | `token` |
 | updates | `{"__interrupt__": (Interrupt, ...)}` | `interrupt` |
 
-After the run, the final state gives the `final` event. Any exception becomes an
-`error` event, so the stream always ends cleanly.
+After the run, the final state gives the `final` event. An `AssistantError` a node
+lets through (a refused tool is `forbidden`) becomes an `error` event with its own
+code; any other exception becomes `internal_error`, so the stream always ends cleanly.
 """
 
 import uuid
@@ -35,6 +36,7 @@ from assistant.agents.events import (
     TokenEvent,
 )
 from assistant.agents.state import turn_input
+from assistant.errors import AssistantError
 from assistant.security.auth import User
 
 log = structlog.get_logger(__name__)
@@ -133,6 +135,9 @@ class ChatAgent:
             snapshot = await self.graph.aget_state(config)
             yield final_event(snapshot.values, run_id)
             log.info("chat_run_finished", run_id=run_id)
+        except AssistantError as exc:
+            log.warning("chat_run_refused", run_id=run_id, code=exc.code)
+            yield ErrorEvent(code=exc.code, message=exc.message)
         except Exception as exc:
             log.exception("chat_run_failed", run_id=run_id, error=type(exc).__name__)
             yield ErrorEvent(code="internal_error", message=UNEXPECTED)

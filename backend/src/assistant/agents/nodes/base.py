@@ -16,6 +16,7 @@ from langgraph.runtime import Runtime
 from assistant.agents.context import AgentContext
 from assistant.agents.events import activity
 from assistant.agents.state import AgentState
+from assistant.errors import ForbiddenError
 
 Update = dict[str, Any]
 NodeFn = Callable[[AgentState, Runtime[AgentContext]], Awaitable[Update | Any]]
@@ -38,6 +39,8 @@ def agent_node(name: str, fallback: Fallback | None = None) -> Callable[[NodeFn]
             try:
                 return await fn(state, runtime)
             except GraphBubbleUp:  # interrupt() and other control flow must pass through
+                raise
+            except ForbiddenError:  # a refused action ends the turn with a `forbidden` error
                 raise
             except Exception as exc:
                 log.exception("node_failed", node=name, error=type(exc).__name__)
