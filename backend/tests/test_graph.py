@@ -76,12 +76,11 @@ def test_after_supervisor(intent, route):
     assert after_supervisor({"intent": intent}) == route
 
 
-def test_after_validator_retries_until_the_limit():
-    failed = {"passed": False}
-    assert after_validator({"validation": failed, "retries": 0}) == "response_agent"
-    assert after_validator({"validation": failed, "retries": 1}) == "response_agent"
-    assert after_validator({"validation": failed, "retries": 2}) == "finish"
-    assert after_validator({"validation": {"passed": True}, "retries": 0}) == "finish"
+def test_after_validator_follows_the_validators_decision():
+    assert after_validator({"validation": {"passed": False, "retry": True}}) == "response_agent"
+    assert after_validator({"validation": {"passed": False, "retry": False}}) == "finish"
+    assert after_validator({"validation": {"passed": True}}) == "finish"
+    assert after_validator({}) == "finish"
 
 
 # --- running the stub graph

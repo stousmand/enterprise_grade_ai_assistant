@@ -197,6 +197,19 @@ A blocked message skips the supervisor and retrieval, and `response_agent` answe
 
 **The supervisor** asks Haiku for `{intent, plan}` given the last few turns (wrapped in `<conversation>` tags). If there's no model, or its reply doesn't parse, keyword rules route instead. The activity row's `routed_by` says which one decided.
 
+**The validator (`agents/nodes/validator.py`, `security/pii.py`)** checks each answer before it becomes `final`:
+
+| Check | Rule | If it fails |
+|-------|------|-------------|
+| Citations | Every `[doc_id#chunk]` is in the evidence, and an answer built from evidence cites at least one | Retry |
+| Grounding | Haiku judges whether the documents support every statement; skipped with no evidence or no model, and a failing check call counts as skipped | Retry |
+| Brand rules | No emojis, no promises ("guaranteed", "risk-free"), no slang, at most one "!" | Retry |
+| PII | Emails, Luhn-valid card numbers, IBANs, 8–12 digit account numbers and international phone numbers are masked. Dates, amounts and ids such as `INC-2041` are kept | Never fails; always redacted |
+
+A failure sends the answer back to `response_agent` with the issues, up to `MAX_RETRIES = 2` times. Retries don't stream: the UI keeps the first draft until `final` replaces it. After the last retry, the answer is passed on with any invented citations removed and a disclosure appended, and the validator row is marked `degraded`. Fixed replies (the refusal, "nothing found" and the no-model passage list) aren't checked.
+
+Tokens stream before the validator runs, so PII in a draft can briefly appear before `final` replaces it with the redacted answer. Retrieval only returns documents the user may read, so this is a second line of defence.
+
 ## 11. Error handling
 
 - **Exceptions:** `LLMError`, `VectorStoreError`, `MCPError`, `ToolTimeout` and `ValidationError`, each mapped to structured JSON responses.
