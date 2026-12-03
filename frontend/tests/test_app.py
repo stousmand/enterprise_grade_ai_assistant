@@ -20,6 +20,14 @@ def app(monkeypatch) -> AppTest:
     get_settings.cache_clear()
 
 
+def chat_column(at: AppTest):
+    return at.columns[0]
+
+
+def activity_panel(at: AppTest):
+    return at.columns[1]
+
+
 def sign_in(at: AppTest, username: str, password: str) -> AppTest:
     at.text_input(key="login_username").input(username)
     at.text_input(key="login_password").input(password)
@@ -175,8 +183,8 @@ def test_follow_up_shows_the_memory_activity(app):
     app.chat_input[0].set_value("dispute policy").run()
     app.chat_input[0].set_value("and for business accounts?").run()
 
-    captions = [c.value for c in app.caption]
-    assert any("previous_topic: dispute policy" in c for c in captions)
+    labels = [e.label for e in activity_panel(app).expander]
+    assert any("Memory" in label and "earlier: dispute policy" in label for label in labels)
 
 
 def test_history_survives_a_rerun(app):
@@ -218,9 +226,10 @@ def test_one_expander_per_citation(app):
 
     citations = app.session_state["messages"][-1].citations
     assert citations
-    assert len(app.expander) == len(citations)
-    assert app.expander[0].label.startswith(f"{citations[0].doc_id}#{citations[0].chunk_index} · ")
-    assert citations[0].excerpt in app.expander[0].markdown[0].value
+    expanders = chat_column(app).expander
+    assert len(expanders) == len(citations)
+    assert expanders[0].label.startswith(f"{citations[0].doc_id}#{citations[0].chunk_index} · ")
+    assert citations[0].excerpt in expanders[0].markdown[0].value
 
 
 def test_thumbs_down_with_a_comment_is_sent_once(app):
@@ -249,3 +258,61 @@ def test_history_survives_using_the_feedback_widget(app):
     app.feedback[0].set_value(1).run()
 
     assert len(app.chat_message) == 2
+
+
+# --- activity panel (FE-11)
+
+
+def activity_labels(at: AppTest) -> list[str]:
+    return [e.label for e in activity_panel(at).expander]
+
+
+def test_default_question_lists_each_node_once(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    labels = activity_labels(app)
+    for node in ("Input guard", "Supervisor", "Retrieval", "Validator", "Response"):
+        assert sum(label.startswith(f"**{node}**") for label in labels) == 1, node
+    assert all(e.icon == ":material/check_circle:" for e in activity_panel(app).expander)
+
+
+def test_research_shows_each_batch_as_its_own_row(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("summarize the outages").run()
+
+    labels = activity_labels(app)
+    for step in ("plan", "batch-1", "batch-2", "batch-3", "aggregate"):
+        assert any(f"Research · {step}" in label for label in labels), step
+    assert "Research plan" in labels  # the plan, above the timeline
+
+
+def test_rows_show_the_raw_event_json(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    row = activity_panel(app).expander[0]
+    assert row.json[0].value  # the raw event, as JSON
+    assert '"node"' in row.json[0].value
+
+
+def test_fallback_shows_a_degraded_row(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("use the fallback search").run()
+
+    (retrieval,) = [e for e in activity_panel(app).expander if e.label.startswith("**Retrieval**")]
+    assert retrieval.icon == ":material/warning:"
+    assert "fallback: bm25" in retrieval.label
+
+
+def test_panel_shows_the_agent_state(app):
+    sign_in(app, "analyst", "analyst123")
+    assert any("Idle" in c.value for c in activity_panel(app).caption)
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    assert any("intent: `simple_qa`" in m.value for m in activity_panel(app).markdown)
