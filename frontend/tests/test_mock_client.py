@@ -544,3 +544,28 @@ def test_stream_delay_applies_to_resume(monkeypatch):
 )
 def test_every_spec_keyword_selects_its_scenario(message, scenario):
     assert select_scenario(message).name == scenario
+
+
+# --- trace links (FE-8)
+
+
+def test_every_final_has_a_mock_trace_url_for_its_run(client):
+    final = ask(client, "dispute policy")[-1]
+
+    assert final.trace_url == f"{mock_client.MOCK_TRACE_BASE}/{final.run_id}"
+
+
+def test_trace_url_uses_the_project_url_when_set():
+    client = MockClient(stream_delay=0, project_url="https://smith.example/o/1/projects/p/2/")
+    client.login("admin", "admin123")
+    ask(client, "reindex", "t")
+
+    final = list(client.resume("t", approved=True))[-1]
+
+    assert final.trace_url == f"https://smith.example/o/1/projects/p/2/r/{final.run_id}"
+
+
+def test_from_settings_passes_the_project_url():
+    settings = Settings(_env_file=None, langsmith_project_url="https://smith.example/p")
+
+    assert MockClient.from_settings(settings).project_url == "https://smith.example/p"

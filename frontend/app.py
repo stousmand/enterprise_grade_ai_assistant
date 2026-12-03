@@ -3,11 +3,14 @@
 Rendering only; the logic lives in `auth.py`, `state.py` and the clients.
 """
 
+from collections.abc import Iterator
+
 import streamlit as st
 
 from auth import handle_api_error, handle_login, make_client, session_client
 from config import get_settings
-from events import ApiError, TokenEvent
+from components import sidebar
+from events import ApiError, Event, FinalEvent, TokenEvent
 from state import init_state
 
 st.set_page_config(page_title="Enterprise AI Assistant", layout="wide")
@@ -33,6 +36,15 @@ def login_screen() -> None:
             st.rerun()
 
 
+def answer_text(events: Iterator[Event]) -> Iterator[str]:
+    """Placeholder until FE-9: stream the tokens and keep the run's trace link."""
+    for event in events:
+        if isinstance(event, TokenEvent):
+            yield event.text
+        elif isinstance(event, FinalEvent):
+            state.last_trace_url = event.trace_url
+
+
 if not state.token:
     login_screen()
     st.stop()
@@ -53,12 +65,10 @@ with chat:
             st.write(prompt)
         try:
             with st.chat_message("assistant"):
-                st.write_stream(
-                    event.text
-                    for event in client.stream_chat(prompt, state.thread_id)
-                    if isinstance(event, TokenEvent)
-                )
+                st.write_stream(answer_text(client.stream_chat(prompt, state.thread_id)))
         except ApiError as error:
             if handle_api_error(state, error):
                 st.rerun()
             st.error(error.message)
+
+sidebar.render(state, settings)

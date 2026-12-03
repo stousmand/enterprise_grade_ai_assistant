@@ -49,6 +49,9 @@ _TOKEN_PREFIX = "mock"
 TOOL_ROLES = {"analyst", "admin"}
 ADMIN_ROLES = {"admin"}
 
+# Where mock runs "live" when LANGSMITH_PROJECT_URL is unset; the pages don't exist.
+MOCK_TRACE_BASE = "https://smith.langchain.com/mock-run"
+
 # Seconds a rate-limited caller is told to wait.
 RATE_LIMIT_RETRY_AFTER = 12  # FE-13 checks for "12 seconds"
 
@@ -429,16 +432,22 @@ class MockClient:
     Keep one instance per browser session so thread memory survives reruns.
     """
 
-    def __init__(self, stream_delay: float = 0.05, token: str | None = None) -> None:
+    def __init__(
+        self,
+        stream_delay: float = 0.05,
+        token: str | None = None,
+        project_url: str | None = None,
+    ) -> None:
         self.stream_delay = stream_delay
         self.token = token
+        self.project_url = project_url
         self.feedback: list[Feedback] = []
         self._topics: dict[str, list[str]] = {}
         self._pending: dict[str, InterruptEvent] = {}
 
     @classmethod
     def from_settings(cls, settings: Settings, token: str | None = None) -> "MockClient":
-        return cls(settings.mock_stream_delay, token)
+        return cls(settings.mock_stream_delay, token, settings.langsmith_project_url)
 
     @property
     def role(self) -> str | None:
@@ -493,11 +502,19 @@ class MockClient:
             raise ApiError("invalid_request", "Score must be 0 or 1.", status=422)
         self.feedback.append(Feedback(run_id=run_id, score=score, comment=comment))
 
+    def trace_url(self, run_id: str) -> str:
+        """A made-up LangSmith link for a mock run, so the sidebar link changes per run."""
+        if self.project_url:
+            return f"{self.project_url.rstrip('/')}/r/{run_id}"
+        return f"{MOCK_TRACE_BASE}/{run_id}"
+
     def _paced(self, events: Iterator[Event]) -> Iterator[Event]:
-        """Pass events through, sleeping `stream_delay` before each token."""
+        """Pass events through: sleep `stream_delay` before each token, add trace links."""
         for event in events:
             if isinstance(event, TokenEvent) and self.stream_delay:
                 time.sleep(self.stream_delay)
+            if isinstance(event, FinalEvent) and event.trace_url is None:
+                event = event.model_copy(update={"trace_url": self.trace_url(event.run_id)})
             yield event
 
     def _require_role(self) -> str:
