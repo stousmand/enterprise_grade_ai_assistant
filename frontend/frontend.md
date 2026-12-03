@@ -181,6 +181,14 @@ With `USE_MOCK_API=true`, sign in as `viewer` / `viewer123`, `analyst` / `analys
 
 Every mock answer carries a made-up `trace_url` for its run, so the sidebar's trace link changes per answer. It is `LANGSMITH_PROJECT_URL/r/<run_id>` when that setting is set, otherwise `https://smith.langchain.com/mock-run/<run_id>`. Neither opens a real trace.
 
+To run the UI in a container (the image has no dev dependencies and starts with `USE_MOCK_API=false`):
+
+```bash
+docker build -t assistant-ui frontend
+docker run -p 8501:8501 -e USE_MOCK_API=true assistant-ui         # mock, no backend
+docker run -p 8501:8501 -e API_BASE_URL=http://api:8000 assistant-ui
+```
+
 Under Docker Compose, the `ui` service reaches the API at `http://api:8000`.
 
 ## 9. Out of scope
