@@ -59,7 +59,7 @@ These are produced from `graph.astream(stream_mode=["updates", "messages", "cust
 - **`token`:** LLM chunks from the `response_agent` node only, so routing, guard and validator calls never reach the user. Canned text (for example the reply when no model is configured) is published as custom `token` chunks.
 - **`interrupt`:** the `__interrupt__` update, with the client's `thread_id`.
 - **`final`:** built from the checkpointed state after the run. `run_id` is the LangGraph run's ID. `trace_url` stays `null` until the LangSmith link is wired.
-- **`error`:** any exception that escapes the graph ends the stream with `{code: "internal_error"}`, never a broken stream.
+- **`error`:** a refused tool call ends the stream with `{code: "forbidden"}`; any other exception that escapes the graph ends it with `{code: "internal_error"}`, never a broken stream.
 
 Auth and the rate limit run before the stream starts, so `401` and `429` are plain JSON responses. Checkpoints are keyed by `<username>:<thread_id>`, so one user can't load another user's thread by guessing its ID.
 
@@ -189,8 +189,10 @@ As built (`agents/rlm/`):
 
 ## 8. Tools and MCP
 
-- **knowledge_search:** wraps the retrieval service, with Pydantic arguments (`query`, `filters`, `k`).
-- **python_analysis:** pandas over retrieved or MCP data, run in the same AST sandbox as the RLM plans.
+- **Registry (`tools/registry.py`):** `bind_tools()` gives Sonnet only the registered tools the role allows. `run_tool()` is the one way a tool runs: `rbac.authorize()`, then Pydantic validation of the arguments, then the tool inside `asyncio.wait_for(TOOL_TIMEOUT_SECONDS)`, which raises `ToolTimeout`.
+- **tool_agent:** up to 3 model turns and 6 tool calls per message. Each call publishes `running` then `done` or `failed` rows with `{tool, args, duration_ms, result | error}`. A failed call (invalid arguments, a rejected plan, a timeout, an error) goes back to the model as an error result and the agent carries on; timeouts and errors also add an `errors` entry and mark the answer degraded. A call the role may not make ends the turn with an `error` event `forbidden`. Results go to `tool_results` for the response agent's prompt, and knowledge_search passages join `evidence` so the answer can cite them. Without a model, it runs knowledge_search on the question and says so.
+- **knowledge_search:** wraps the retrieval service, with Pydantic arguments (`query`, `filters` with `department` and `document_type`, and `k` from 1 to 10). Hits outside the user's namespaces are dropped again before they become evidence.
+- **python_analysis:** pandas over the rows earlier tools returned in the same turn, run in the same AST sandbox as the RLM plans. The plan calls `rows(name)`, `where`, `count_by`, `group_mean`, `describe`, `top` and `columns`; these run pandas and return plain lists and dicts, so pandas' own methods (`to_csv`, `eval`, `read_*`…) stay out of the plan's reach.
 - **MCP server (`mcp_server/server.py`):** dummy JSON data exposed as tools: employee directory, service catalog, incident records.
 - **Admin tools:** `reindex_documents` and `view_audit_log`. Both require HITL approval.
 - **Timeouts:** every tool call is wrapped in `asyncio.wait_for` and has a configured timeout.
