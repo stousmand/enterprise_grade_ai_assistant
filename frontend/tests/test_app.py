@@ -136,3 +136,73 @@ def test_log_out_returns_to_login_with_state_cleared(app):
     assert [i.value for i in app.info] == [SIGNED_OUT]
     for key in ("token", "username", "role", "client", "last_trace_url"):
         assert app.session_state[key] is None
+
+
+# --- chat window (FE-9)
+
+
+def test_answer_is_kept_as_the_assistant_message(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    assert not app.exception
+    messages = app.session_state["messages"]
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert len(app.chat_message) == 2
+    assert app.chat_message[1].markdown[0].value == messages[1].content
+    assert "60 days" in messages[1].content
+
+
+def test_asking_twice_gives_four_messages(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+    app.chat_input[0].set_value("and for business accounts?").run()
+
+    assert len(app.chat_message) == 4
+    assert [m.role for m in app.session_state["messages"]] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+
+
+def test_follow_up_shows_the_memory_activity(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+    app.chat_input[0].set_value("and for business accounts?").run()
+
+    captions = [c.value for c in app.caption]
+    assert any("previous_topic: dispute policy" in c for c in captions)
+
+
+def test_history_survives_a_rerun(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("dispute policy").run()
+
+    app.run()
+
+    assert len(app.chat_message) == 2
+
+
+def test_stream_error_is_shown_with_the_partial_answer(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("simulate a disconnect").run()
+
+    assert not app.exception
+    message = app.session_state["messages"][-1]
+    assert message.content
+    assert [e.value for e in app.error] == ["Could not reach the server."]
+
+
+def test_admin_action_shows_waiting_for_approval(app):
+    sign_in(app, "admin", "admin123")
+
+    app.chat_input[0].set_value("reindex the documents").run()
+
+    assert not app.exception
+    assert any("reindex_documents" in i.value for i in app.info)
