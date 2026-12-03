@@ -50,7 +50,7 @@ TOOL_ROLES = {"analyst", "admin"}
 ADMIN_ROLES = {"admin"}
 
 # Seconds a rate-limited caller is told to wait.
-RATE_LIMIT_RETRY_AFTER = 20
+RATE_LIMIT_RETRY_AFTER = 12  # FE-13 checks for "12 seconds"
 
 # Tokens streamed before the "disconnect" scenario drops the connection.
 DISCONNECT_AFTER_TOKENS = 6
