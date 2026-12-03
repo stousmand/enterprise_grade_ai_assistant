@@ -8,6 +8,7 @@ from api_client import Client
 from auth import SESSION_EXPIRED, handle_api_error
 from events import ApiError, Citation
 from state import State
+from components.errors import degraded_banner, error_text, is_retryable, request_retry
 from stream import Message
 
 FEEDBACK_THANKS = "Thanks for your feedback."
@@ -94,12 +95,34 @@ def render_feedback(state: State, client: Client, message: Message) -> None:
             st.caption(FEEDBACK_THANKS)
 
 
-def render_message(state: State, client: Client, message: Message) -> None:
+def render_error(state: State, message: Message, latest: bool) -> None:
+    error = message.error
+    if error is None:
+        return
+    text = error_text(error.code, error.message, error.retry_after)
+    if error.code == "rate_limited":
+        st.warning(text, icon=":material/hourglass_top:")
+    elif error.code in ("forbidden", "blocked"):
+        st.warning(text, icon=":material/block:")
+    else:
+        st.error(text, icon=":material/cloud_off:")
+    if latest and is_retryable(error.code) and message.prompt:
+        st.button(
+            "Retry",
+            key="retry",
+            icon=":material/refresh:",
+            on_click=request_retry,
+            args=(state, message),
+        )
+
+
+def render_message(state: State, client: Client, message: Message, latest: bool = False) -> None:
     with st.chat_message(message.role):
+        if banner := degraded_banner(message):
+            st.warning(banner, icon=":material/warning:")
         if message.content:
             st.markdown(message.content)
-        if message.error:
-            st.error(message.error.message)
+        render_error(state, message, latest)
         render_citations(message.citations)
         if message.run_id:
             render_feedback(state, client, message)
@@ -111,5 +134,5 @@ def render_message_text(role: str, text: str) -> None:
 
 
 def render_history(messages: list[Message], state: State, client: Client) -> None:
-    for message in messages:
-        render_message(state, client, message)
+    for position, message in enumerate(messages):
+        render_message(state, client, message, latest=position == len(messages) - 1)

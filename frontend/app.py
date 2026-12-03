@@ -76,9 +76,12 @@ def stream_into_page(turns: Iterator[Turn]) -> None:
     st.rerun()  # the history, sidebar link, approval card, or the login screen
 
 
+# Each branch streams and then reruns, so at most one of them runs.
 if state.resume_decision is not None:
     stream_into_page(approval.run_resume(state, client))
-elif prompt:
+retry, state.retry_prompt = state.retry_prompt, None
+prompt = prompt or retry
+if prompt:
     with live:
         chat_view.render_message_text("user", prompt)
     stream_into_page(send_prompt(state, client, prompt))
