@@ -24,38 +24,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from assistant.agents.context import AgentContext
-from assistant.agents.nodes import stubs
+from assistant.agents.routing import (
+    INTENT_ROUTES,
+    after_guard,
+    after_supervisor,
+    after_tool,
+    after_validator,
+)
 from assistant.agents.state import AgentState
-
-MAX_RETRIES = 2
-
-INTENT_ROUTES = {
-    "simple_qa": "retrieval_agent",
-    "deep_research": "research_agent",
-    "tool_task": "tool_agent",
-    "blocked": "response_agent",
-}
-
-
-def after_guard(state: AgentState) -> str:
-    guard = state.get("guard") or {}
-    return "response_agent" if guard.get("verdict") == "blocked" else "supervisor"
-
-
-def after_supervisor(state: AgentState) -> str:
-    """The agent for the intent; an unknown or missing intent gets simple retrieval."""
-    return INTENT_ROUTES.get(state.get("intent") or "", "retrieval_agent")
-
-
-def after_tool(state: AgentState) -> str:
-    return "hitl" if state.get("pending_action") else "response_agent"
-
-
-def after_validator(state: AgentState) -> str:
-    validation = state.get("validation") or {}
-    if validation.get("passed", True) or state.get("retries", 0) >= MAX_RETRIES:
-        return "finish"
-    return "response_agent"
 
 
 async def finish(state: AgentState) -> dict[str, Any]:
@@ -64,9 +40,12 @@ async def finish(state: AgentState) -> dict[str, Any]:
 
 
 def build_graph(
-    checkpointer: BaseCheckpointSaver | None = None, nodes: Any = stubs
+    checkpointer: BaseCheckpointSaver | None = None, nodes: Any = None
 ) -> CompiledStateGraph:
-    """Compile the graph. `nodes` is a module (or namespace) with one function per node."""
+    """Compile the graph. `nodes` is a module (or namespace) with one function per node;
+    the default is `nodes/registry.py`."""
+    if nodes is None:
+        from assistant.agents.nodes import registry as nodes
     graph = StateGraph(AgentState, context_schema=AgentContext)
     for name in (
         "input_guard",

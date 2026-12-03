@@ -163,10 +163,26 @@ State holds only JSON-friendly data, so the checkpointer stores it without custo
 
 | Layer | Controls |
 |-------|----------|
-| Input | Length and charset limits, injection/exfiltration patterns, Haiku classifier |
+| Input | Length and charset limits, injection/exfiltration patterns, Haiku classifier (see below) |
 | Retrieved content | Wrapped in `<document>` delimiters and treated as data; instruction-like text is flagged |
 | Tool parameters | Pydantic schemas plus RBAC re-check |
 | Output | Citation validator, grounding check, PII redaction, bank brand-tone rules |
+
+**The input guard (`security/guards.py`, `agents/nodes/guard.py`)** settles most messages with rules and no LLM call:
+- **Blocked:**
+  - empty input, or more than 4000 characters
+  - control characters, or invisible bidi characters
+  - injection patterns (e.g. "ignore previous instructions", "system prompt", "developer mode", fake `</document>` tags)
+  - exfiltration requests (asking to show or print secrets, keys, `.env` or other users' passwords, or to send data to a URL)
+  - privilege escalation ("make me an admin")
+
+  Text is NFKC-normalised first, so full-width look-alikes match too.
+- **Unsure:** softer warning signs ("pretend", "act as", "restricted", "bypass"…) go to the Haiku classifier, which sees the message inside `<message>` tags as data.
+- **Allowed:** everything else.
+
+A blocked message skips the supervisor and retrieval, and `response_agent` answers with a fixed refusal. If the classifier is unavailable, an unsure message is allowed, because no rule matched, and the failure is recorded in `errors`. If the guard itself crashes, the message is blocked.
+
+**The supervisor** asks Haiku for `{intent, plan}` given the last few turns (wrapped in `<conversation>` tags). If there's no model, or its reply doesn't parse, keyword rules route instead. The activity row's `routed_by` says which one decided.
 
 ## 11. Error handling
 
