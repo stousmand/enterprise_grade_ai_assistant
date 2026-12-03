@@ -1,0 +1,33 @@
+"""Where the graph goes after each branching node (spec §5)."""
+
+from assistant.agents.state import AgentState
+
+MAX_RETRIES = 2
+
+INTENT_ROUTES = {
+    "simple_qa": "retrieval_agent",
+    "deep_research": "research_agent",
+    "tool_task": "tool_agent",
+    "blocked": "response_agent",
+}
+
+
+def after_guard(state: AgentState) -> str:
+    guard = state.get("guard") or {}
+    return "response_agent" if guard.get("verdict") == "blocked" else "supervisor"
+
+
+def after_supervisor(state: AgentState) -> str:
+    """The agent for the intent; an unknown or missing intent gets simple retrieval."""
+    return INTENT_ROUTES.get(state.get("intent") or "", "retrieval_agent")
+
+
+def after_tool(state: AgentState) -> str:
+    return "hitl" if state.get("pending_action") else "response_agent"
+
+
+def after_validator(state: AgentState) -> str:
+    validation = state.get("validation") or {}
+    if validation.get("passed", True) or state.get("retries", 0) >= MAX_RETRIES:
+        return "finish"
+    return "response_agent"

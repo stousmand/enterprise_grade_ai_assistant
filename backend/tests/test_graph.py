@@ -6,9 +6,10 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from assistant.agents import graph as graph_module
-from assistant.agents.graph import after_guard, after_supervisor, after_validator, build_graph
+from assistant.agents import routing
+from assistant.agents.graph import build_graph
 from assistant.agents.nodes import agent_node, stubs
+from assistant.agents.routing import after_guard, after_supervisor, after_validator
 from assistant.agents.state import gather, turn_input
 from assistant.agents.stream import thread_key
 from chat_helpers import ANALYST, VIEWER, make_agent, scripted_models
@@ -210,4 +211,4 @@ def test_the_graph_has_every_node_from_the_spec():
         "validator",
         "response_agent",
     } <= nodes
-    assert graph_module.MAX_RETRIES == 2
+    assert routing.MAX_RETRIES == 2

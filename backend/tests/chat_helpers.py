@@ -23,7 +23,10 @@ ANALYST = User(username="analyst", role="analyst")
 ADMIN = User(username="admin", role="admin")
 
 
-def scripted_models(fast: Any = "{}", smart: Any = "A scripted answer.") -> Models:
+ROUTE_SIMPLE = '{"intent": "simple_qa", "plan": "Search the policies and answer."}'
+
+
+def scripted_models(fast: Any = ROUTE_SIMPLE, smart: Any = "A scripted answer.") -> Models:
     """Fast and smart scripted models; each argument is a reply function or a fixed reply."""
 
     def model(reply: Any) -> ScriptedChatModel:
@@ -107,3 +110,46 @@ def answer_text(events: list[Sse]) -> str:
 def final(events: list[Sse]) -> dict[str, Any]:
     (event,) = [e for e in events if e.event == "final"]
     return event.data
+
+
+# --- calling one node directly
+
+
+@dataclass
+class NodeRun:
+    update: dict[str, Any]
+    activities: list[dict[str, Any]]
+    tokens: list[str]
+
+    def done(self, node: str) -> dict[str, Any]:
+        """The detail of the node's last `done` (or `degraded`) row."""
+        rows = [
+            a for a in self.activities if a["node"] == node and a["status"] in ("done", "degraded")
+        ]
+        return rows[-1]["detail"]
+
+
+async def call_node(
+    node: Any, state: dict[str, Any], context: AgentContext, monkeypatch: Any
+) -> NodeRun:
+    """Run one node outside the graph, capturing what it publishes."""
+    from langgraph.runtime import Runtime
+
+    from assistant.agents import events
+
+    published: list[dict[str, Any]] = []
+    monkeypatch.setattr(events, "_write", published.append)
+    update = await node(state, Runtime(context=context))
+    activities = [p[events.ACTIVITY] for p in published if events.ACTIVITY in p]
+    tokens = [p[events.TOKEN] for p in published if events.TOKEN in p]
+    return NodeRun(update or {}, activities, tokens)
+
+
+def state_for(message: str, user: User = ANALYST, **fields: Any) -> dict[str, Any]:
+    """A state as the graph sees it at the start of a turn, plus any `fields`."""
+    from assistant.agents.state import turn_input
+
+    state = turn_input(user, message)
+    state["errors"] = []
+    state["findings"] = []
+    return {**state, **fields}

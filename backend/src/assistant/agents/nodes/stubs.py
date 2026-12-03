@@ -17,6 +17,11 @@ from assistant.agents.state import AgentState, last_question
 
 NOT_BUILT = "not built yet"
 
+REFUSAL = (
+    "I can't help with that request. I can answer questions about the bank's "
+    "policies, procedures and systems."
+)
+
 OFFLINE_ANSWER = (
     "The assistant's language model isn't configured, so it can't answer yet. "
     "Set ANTHROPIC_API_KEY to enable answers."
@@ -73,7 +78,10 @@ def _offline(state: AgentState) -> dict[str, Any]:
 async def response_agent(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     activity("response_agent", "running")
     models = runtime.context.models
-    if models is None:
+    if state.get("intent") == "blocked":
+        token(REFUSAL)
+        update = {"answer": REFUSAL}
+    elif models is None:
         update = _offline(state)
     else:
         answer = ""
