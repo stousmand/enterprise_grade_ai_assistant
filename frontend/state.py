@@ -21,6 +21,7 @@ CONVERSATION_KEYS = (
     "pending_interrupt",
     "resume_decision",
     "last_trace_url",
+    "retry_prompt",
 )
 
 
@@ -37,6 +38,7 @@ def _conversation_defaults() -> dict[str, Any]:
         "pending_interrupt": None,  # InterruptEvent waiting for approve/reject
         "resume_decision": None,  # True/False once the user decides
         "last_trace_url": None,  # trace link of the latest run
+        "retry_prompt": None,  # a failed prompt to send again (Retry)
     }
 
 

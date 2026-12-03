@@ -196,17 +196,6 @@ def test_history_survives_a_rerun(app):
     assert len(app.chat_message) == 2
 
 
-def test_stream_error_is_shown_with_the_partial_answer(app):
-    sign_in(app, "analyst", "analyst123")
-
-    app.chat_input[0].set_value("simulate a disconnect").run()
-
-    assert not app.exception
-    message = app.session_state["messages"][-1]
-    assert message.content
-    assert [e.value for e in app.error] == ["Could not reach the server."]
-
-
 # --- citations and feedback (FE-10)
 
 
@@ -379,3 +368,98 @@ def test_analyst_gets_no_approval_card(app):
 
     assert not approval_card_shown(app)
     assert app.session_state["pending_interrupt"] is None
+
+
+# --- error states (FE-13)
+
+
+def warnings(at: AppTest) -> list[str]:
+    return [w.value for w in chat_column(at).warning]
+
+
+def test_viewer_tool_question_says_no_access(app):
+    sign_in(app, "viewer", "viewer123")
+
+    app.chat_input[0].set_value("who owns the card gateway?").run()
+
+    assert not app.exception
+    assert "You don't have access to this action." in warnings(app)
+    assert not [b for b in chat_column(app).button if b.label == "Retry"]
+
+
+def test_rate_limit_says_how_long_to_wait(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("test the rate limit").run()
+
+    assert not app.exception
+    assert any("12 seconds" in w for w in warnings(app))
+    assert not [b for b in chat_column(app).button if b.label == "Retry"]
+
+
+def test_fallback_answer_shows_the_degraded_banner(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("use the fallback search").run()
+
+    assert any("fallback mode" in w for w in warnings(app))
+    assert app.session_state["messages"][-1].degraded is True
+
+
+def test_normal_answer_has_no_banner(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("dispute policy").run()
+
+    assert warnings(app) == []
+
+
+def test_disconnect_keeps_the_partial_answer_and_offers_retry(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("simulate a disconnect").run()
+
+    assert not app.exception
+    failed = app.session_state["messages"][-1]
+    assert failed.content  # the partial answer
+    assert chat_column(app).markdown[-1].value == failed.content.strip()
+    assert [e.value for e in chat_column(app).error] == [
+        "Couldn't reach the assistant. Check your connection and try again."
+    ]
+    assert app.button(key="retry").label == "Retry"
+
+
+def test_retry_sends_the_prompt_again(app):
+    sign_in(app, "analyst", "analyst123")
+    app.chat_input[0].set_value("simulate a disconnect").run()
+
+    app.button(key="retry").click().run()
+
+    assert not app.exception
+    messages = app.session_state["messages"]
+    assert [m.role for m in messages] == ["user", "assistant"]  # replaced, not duplicated
+    assert messages[0].content == "simulate a disconnect"
+    assert messages[1].error.code == "unreachable"  # the mock disconnects every time
+    assert app.session_state["retry_prompt"] is None
+
+
+def test_unreachable_backend_offers_retry_not_a_traceback(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_API", "false")
+    monkeypatch.setenv("API_BASE_URL", "http://127.0.0.1:9")  # nothing listens here
+    monkeypatch.setenv("REQUEST_TIMEOUT_SECONDS", "2")
+    get_settings.cache_clear()
+    try:
+        at = AppTest.from_file("../app.py", default_timeout=15)
+        at.run()
+        sign_in(at, "analyst", "analyst123")
+        assert at.error[0].value.startswith("Sign-in failed:")
+
+        at.session_state["token"] = "some-jwt"  # as if signed in before the backend went down
+        at.run()
+        at.chat_input[0].set_value("dispute policy").run()
+
+        assert not at.exception
+        assert at.session_state["messages"][-1].error.code == "unreachable"
+        assert at.button(key="retry").label == "Retry"
+    finally:
+        get_settings.cache_clear()
