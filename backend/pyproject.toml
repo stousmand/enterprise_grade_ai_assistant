@@ -8,7 +8,6 @@ dependencies = [
     "fastapi",
     "fastmcp",
     "langchain-anthropic",
-    "langchain-mcp-adapters",
     "langgraph",
     "langgraph-checkpoint-sqlite",
     "langsmith",

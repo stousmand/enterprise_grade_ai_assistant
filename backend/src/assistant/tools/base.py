@@ -2,7 +2,9 @@
 
 A tool's output is JSON-friendly: a one-line `summary` for the activity row,
 `data` for the response agent's prompt and for `python_analysis`, and, for
-`knowledge_search`, the evidence chunks the answer may cite.
+`knowledge_search`, the evidence chunks the answer may cite. A tool that failed
+in a way the agent should carry on from (the MCP server is down) returns an
+output with `error` set instead of raising.
 """
 
 from collections.abc import Awaitable, Callable
@@ -32,6 +34,7 @@ class ToolOutput:
     summary: str
     data: Any = None
     evidence: list[dict[str, Any]] = field(default_factory=list)
+    error: str | None = None
 
 
 Run = Callable[[ToolContext, Any], Awaitable[ToolOutput]]
@@ -44,11 +47,12 @@ class ToolSpec:
     args: type[BaseModel]
     run: Run
     needs_approval: bool = False  # admin tools pause for HITL (BE-19)
+    input_schema: dict[str, Any] | None = None  # a remote tool's own schema (MCP)
 
     def schema(self) -> dict[str, Any]:
         """The tool in Anthropic's format, for `bind_tools`."""
         return {
             "name": self.name,
             "description": self.description,
-            "input_schema": self.args.model_json_schema(),
+            "input_schema": self.input_schema or self.args.model_json_schema(),
         }

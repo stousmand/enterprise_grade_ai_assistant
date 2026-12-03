@@ -1,0 +1,12 @@
+[
+  {"id": "E1001", "name": "Dana Reyes", "title": "Head of Payments Engineering", "team": "Payments Platform", "department": "Payments", "manager": "Priya Natarajan", "location": "London", "email": "dana.reyes@bank.example"},
+  {"id": "E1002", "name": "Sam Okafor", "title": "Senior Site Reliability Engineer", "team": "Payments Platform", "department": "Payments", "manager": "Dana Reyes", "location": "London", "email": "sam.okafor@bank.example"},
+  {"id": "E1003", "name": "Lena Hart", "title": "Software Engineer", "team": "Payments Platform", "department": "Payments", "manager": "Dana Reyes", "location": "Manchester", "email": "lena.hart@bank.example"},
+  {"id": "E1004", "name": "Priya Natarajan", "title": "Chief Technology Officer", "team": "Technology Leadership", "department": "Technology", "manager": null, "location": "London", "email": "priya.natarajan@bank.example"},
+  {"id": "E1005", "name": "Tom Becker", "title": "Engineering Manager", "team": "Digital Channels", "department": "Digital Channels", "manager": "Priya Natarajan", "location": "Leeds", "email": "tom.becker@bank.example"},
+  {"id": "E1006", "name": "Aisha Khan", "title": "Mobile Engineer", "team": "Digital Channels", "department": "Digital Channels", "manager": "Tom Becker", "location": "Leeds", "email": "aisha.khan@bank.example"},
+  {"id": "E1007", "name": "Marco Silva", "title": "Operations Lead", "team": "Core Banking Operations", "department": "Core Banking Operations", "manager": "Priya Natarajan", "location": "Edinburgh", "email": "marco.silva@bank.example"},
+  {"id": "E1008", "name": "Grace Liu", "title": "Batch Operations Analyst", "team": "Core Banking Operations", "department": "Core Banking Operations", "manager": "Marco Silva", "location": "Edinburgh", "email": "grace.liu@bank.example"},
+  {"id": "E1009", "name": "Noah Adeyemi", "title": "Machine Learning Engineer", "team": "AI Engineering", "department": "Technology", "manager": "Priya Natarajan", "location": "London", "email": "noah.adeyemi@bank.example"},
+  {"id": "E1010", "name": "Hannah Weiss", "title": "Security Analyst", "team": "Information Security", "department": "Information Security", "manager": "Priya Natarajan", "location": "London", "email": "hannah.weiss@bank.example"}
+]
