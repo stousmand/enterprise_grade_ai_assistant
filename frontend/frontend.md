@@ -146,6 +146,7 @@ frontend/
   mock_client.py    # scripted stand-in for the backend
   state.py          # session-state defaults, new conversation, logout
   auth.py           # client choice, login, logging out on 401
+  stream.py         # chat messages, apply_event reducer, send_prompt stream loop
   components/
     chat.py         # message rendering, citations, feedback, error messages
     activity.py     # timeline formatting and rendering

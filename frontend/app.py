@@ -1,17 +1,18 @@
 """Streamlit entry point: `uv run streamlit run app.py` (spec §3).
 
-Rendering only; the logic lives in `auth.py`, `state.py` and the clients.
+Rendering only; the logic lives in `auth.py`, `state.py`, `stream.py` and the clients.
 """
-
-from collections.abc import Iterator
 
 import streamlit as st
 
-from auth import handle_api_error, handle_login, make_client, session_client
-from config import get_settings
+from auth import handle_login, make_client, session_client
+from components import activity as activity_panel
+from components import chat as chat_view
 from components import sidebar
-from events import ApiError, Event, FinalEvent, TokenEvent
+from config import get_settings
+from events import ActivityEvent, TokenEvent
 from state import init_state
+from stream import send_prompt
 
 st.set_page_config(page_title="Enterprise AI Assistant", layout="wide")
 
@@ -36,15 +37,6 @@ def login_screen() -> None:
             st.rerun()
 
 
-def answer_text(events: Iterator[Event]) -> Iterator[str]:
-    """Placeholder until FE-9: stream the tokens and keep the run's trace link."""
-    for event in events:
-        if isinstance(event, TokenEvent):
-            yield event.text
-        elif isinstance(event, FinalEvent):
-            state.last_trace_url = event.trace_url
-
-
 if not state.token:
     login_screen()
     st.stop()
@@ -54,21 +46,29 @@ chat, activity = st.columns([3, 2], gap="large")
 
 with activity:
     st.subheader("Agent activity")
-    st.caption("Each step the agent takes appears here while it answers.")
+    activity_box = st.empty()
+    with activity_box.container():
+        activity_panel.render(state.activity)
 
 with chat:
     st.subheader("Chat")
+    chat_view.render_history(state.messages)
+    if state.pending_interrupt:
+        chat_view.render_pending(state.pending_interrupt)
+    live = st.container()  # the turn being streamed, above the input
     prompt = st.chat_input("Ask about policies, incidents, systems...")
-    if prompt:
-        # Placeholder until FE-9 adds history, activity and the full event handling.
-        with st.chat_message("user"):
-            st.write(prompt)
-        try:
-            with st.chat_message("assistant"):
-                st.write_stream(answer_text(client.stream_chat(prompt, state.thread_id)))
-        except ApiError as error:
-            if handle_api_error(state, error):
-                st.rerun()
-            st.error(error.message)
+
+if prompt:
+    with live:
+        chat_view.render_message_text("user", prompt)
+        with st.chat_message("assistant"):
+            answer_box = st.empty()
+    for turn in send_prompt(state, client, prompt):
+        if isinstance(turn.event, TokenEvent):
+            answer_box.markdown(turn.answer + " ▌")
+        elif isinstance(turn.event, ActivityEvent):
+            with activity_box.container():
+                activity_panel.render(state.activity)
+    st.rerun()  # redraw everything from state: history, sidebar link, or the login screen
 
 sidebar.render(state, settings)
