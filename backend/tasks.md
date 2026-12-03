@@ -28,7 +28,7 @@ The backend build, broken into GitHub issues. The specification is [backend.md](
   - tickets with no Python logic (BE-0 epic, BE-2 CI, BE-25 Docker) have no unit tests, and say so
 - **Test steps:**
   - every ticket has **Automated** steps and, where there's something to see, **Manual** steps
-  - manual steps use `uv run uvicorn assistant.api.main:app --reload`, `curl` and the ingest script, from `backend/`
+  - manual steps use `uv run uvicorn assistant.api.main:create_app --factory --reload`, `curl` and the ingest script, from `backend/`
   - a ticket can only close once every step passes
 - **Integration tests:**
   - BE5 checks that the frontend and backend work together, in layers:

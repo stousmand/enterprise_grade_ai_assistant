@@ -54,7 +54,14 @@ Every request gets a `request_id`. It is returned in the response headers and at
 | `final` | `{answer, citations[], run_id, trace_url, degraded}` |
 | `error` | `{code, message, retry_after?}` |
 
-These are produced from `graph.astream(stream_mode=["updates", "messages", "custom"])`. Nodes publish `activity` events through `get_stream_writer()`.
+These are produced from `graph.astream(stream_mode=["updates", "messages", "custom"])` in `agents/stream.py`:
+- **`activity`:** nodes publish them through `get_stream_writer()` (`agents/events.activity()`), stamped with an ISO 8601 `ts`.
+- **`token`:** LLM chunks from the `response_agent` node only, so routing, guard and validator calls never reach the user. Canned text (for example the reply when no model is configured) is published as custom `token` chunks.
+- **`interrupt`:** the `__interrupt__` update, with the client's `thread_id`.
+- **`final`:** built from the checkpointed state after the run. `run_id` is the LangGraph run's ID. `trace_url` stays `null` until the LangSmith link is wired.
+- **`error`:** any exception that escapes the graph ends the stream with `{code: "internal_error"}`, never a broken stream.
+
+Auth and the rate limit run before the stream starts, so `401` and `429` are plain JSON responses. Checkpoints are keyed by `<username>:<thread_id>`, so one user can't load another user's thread by guessing its ID.
 
 ## 4. Authentication, RBAC and rate limiting
 
@@ -82,13 +89,17 @@ These are produced from `graph.astream(stream_mode=["updates", "messages", "cust
 ## 5. Agent graph
 
 ```
-START → input_guard → supervisor ─┬─ simple_qa ────→ retrieval_agent ─┐
-                                  ├─ deep_research → research_agent (RLM)
-                                  ├─ tool_task ───→ tool_agent ─(admin)→ hitl ─┤
-                                  └─ blocked ──────────────────────────→ response_agent
-                     agent output → validator ─(fail, retries<2)→ back to producing agent
-                                             └─(pass)→ response_agent → END
+START → input_guard ─(blocked)─────────────────────────────→ response_agent
+                    └→ supervisor ─┬─ simple_qa ────→ retrieval_agent ─→ response_agent
+                                   ├─ deep_research → research_agent ──→ response_agent
+                                   ├─ tool_task ────→ tool_agent ─┬────→ response_agent
+                                   │                              └(admin)→ hitl → tool_agent
+                                   └─ blocked ─────────────────────────→ response_agent
+response_agent → validator ─(fail, retries < 2)→ response_agent
+                           └─(pass, or out of retries)→ finish → END
 ```
+
+The validator checks the answer the response agent wrote, so a failed check sends it back to the response agent for another attempt. `finish` adds the checked answer to `messages`.
 
 | Node | Model | Responsibility |
 |------|-------|----------------|
@@ -105,7 +116,9 @@ START → input_guard → supervisor ─┬─ simple_qa ────→ retriev
 - `messages`, `user`, `intent`, `plan`, `evidence`, `tool_results`, `validation`, `summary`, `retries`
 - `errors`, which accumulates through a reducer
 
-**Failure handling:** nodes record errors in state instead of raising. Downstream nodes degrade and disclose what was unavailable, and retry counters bound any loops.
+State holds only JSON-friendly data, so the checkpointer stores it without custom serializers. `turn_input()` resets the per-turn fields at the start of each message. The models, vector store and catalog are passed as LangGraph's run context (`AgentContext`), not state.
+
+**Failure handling:** nodes run inside `agent_node()`, which turns an exception into a `failed` activity row, an `errors` entry and the node's fallback update, instead of raising. Downstream nodes degrade and disclose what was unavailable, and retry counters bound any loops.
 
 ## 6. RLM: the research agent
 
@@ -185,7 +198,18 @@ RATE_LIMIT_VIEWER=10/60   # capacity/refill seconds
 RATE_LIMIT_ANALYST=20/60
 RATE_LIMIT_ADMIN=40/60
 TOOL_TIMEOUT_SECONDS=15
+LLM_FAST=claude-haiku-5-5
+LLM_SMART=claude-sonnet-5-5
+LLM_TIMEOUT_SECONDS=30
+DOCS_DIR=data/docs                    # relative paths are relative to backend/
+CHECKPOINT_DB=data/checkpoints.sqlite # or :memory:
 ```
+
+No key is needed to start the API:
+- **Without `ANTHROPIC_API_KEY`,** each node uses its non-LLM path, and answers are marked `degraded`.
+- **Without `PINECONE_API_KEY`, or with a missing or empty index,** retrieval uses the local BM25 index.
+
+Starting the API never creates Pinecone resources. Only `scripts/ingest.py --upload` does.
 
 ## 14. File layout
 
@@ -193,10 +217,10 @@ TOOL_TIMEOUT_SECONDS=15
 backend/
   src/assistant/
     config.py  logging.py  errors.py
-    api/main.py  api/routes/{auth,chat,feedback,admin}.py
+    api/main.py  api/routes/{auth,health,chat,feedback,admin}.py
     security/{auth,rbac,rate_limit,guards,pii,sandbox}.py
     retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py
-    agents/{state,graph}.py  agents/nodes/*.py  agents/rlm/*.py
+    agents/{state,graph,events,stream,context,llm,factory}.py  agents/nodes/*.py  agents/rlm/*.py
     tools/{knowledge_search,python_analysis,mcp_client,admin_tools,registry}.py
     mcp_server/server.py  mcp_server/data/*.json
   data/docs/{policies,architecture,runbooks,incidents,product,meetings}/*.md
@@ -209,7 +233,7 @@ backend/
 ```bash
 cd backend
 uv run python scripts/ingest.py
-uv run uvicorn assistant.api.main:app --reload
+uv run uvicorn assistant.api.main:create_app --factory --reload   # or: uv run python -m assistant
 uv run pytest
 ```
 

@@ -12,7 +12,7 @@ from assistant.retrieval.ingest import Chunk
 from assistant.retrieval.pinecone_store import (
     PineconeEmbedder,
     PineconeIndex,
-    ensure_index,
+    open_index,
     pinecone_client,
 )
 from assistant.retrieval.rerank import PineconeReranker, Reranker
@@ -106,10 +106,14 @@ class HybridSearch:
 
 
 def build_hybrid_search(settings: Settings, chunks: Sequence[Chunk]) -> HybridSearch:
-    """The Pinecone-backed store. BM25 is fitted on `chunks`, the same corpus that was uploaded."""
+    """The Pinecone-backed store. BM25 is fitted on `chunks`, the same corpus that was uploaded.
+
+    The index must already exist and hold vectors: starting the API never
+    creates Pinecone resources (only `scripts/ingest.py --upload` does).
+    """
     client = pinecone_client(settings)
     return HybridSearch(
-        index=PineconeIndex(ensure_index(client, settings.pinecone_index)),
+        index=PineconeIndex(open_index(client, settings.pinecone_index)),
         embedder=PineconeEmbedder(client),
         encoder=BM25Encoder().fit(chunk.text for chunk in chunks),
         reranker=PineconeReranker(client),

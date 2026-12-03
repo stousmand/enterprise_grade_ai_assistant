@@ -47,6 +47,10 @@ class FakeIndex:
         for vector in vectors:
             self.vectors.setdefault(namespace, {})[vector["id"]] = vector
 
+    def describe_index_stats(self):
+        count = sum(len(vectors) for vectors in self.vectors.values())
+        return SimpleNamespace(total_vector_count=count)
+
     def query(self, **kwargs):
         self.queries.append(kwargs)
         if self.fail_with:

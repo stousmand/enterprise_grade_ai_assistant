@@ -1,9 +1,10 @@
 """Backend settings, read from environment variables and an optional .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field, PositiveInt, SecretStr
+from pydantic import BaseModel, BeforeValidator, Field, PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -23,6 +24,9 @@ def _parse_rate_limit(value: Any) -> Any:
         raise ValueError("rate limit must look like 'capacity/refill_seconds', e.g. '10/60'")
     return {"capacity": capacity.strip(), "refill_seconds": refill.strip()}
 
+
+# backend/, so the default paths work whatever the working directory is.
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # NoDecode stops pydantic-settings from JSON-decoding the env value first.
 RateLimitSetting = Annotated[RateLimit, NoDecode, BeforeValidator(_parse_rate_limit)]
@@ -53,6 +57,26 @@ class Settings(BaseSettings):
     rate_limit_analyst: RateLimitSetting = RateLimit(capacity=20, refill_seconds=60)
     rate_limit_admin: RateLimitSetting = RateLimit(capacity=40, refill_seconds=60)
     tool_timeout_seconds: float = Field(default=15.0, gt=0)
+
+    # Agent (BE-11). The model names follow spec §2.
+    llm_fast: str = "claude-haiku-5-5"
+    llm_smart: str = "claude-sonnet-5-5"
+    llm_timeout_seconds: float = Field(default=30.0, gt=0)
+    docs_dir: Path = Path("data/docs")
+    checkpoint_db: str = "data/checkpoints.sqlite"  # or ":memory:"
+
+    @field_validator("docs_dir", mode="after")
+    @classmethod
+    def _docs_under_backend(cls, value: Path) -> Path:
+        """Relative paths are relative to backend/, not the working directory."""
+        return value if value.is_absolute() else BACKEND_DIR / value
+
+    @field_validator("checkpoint_db", mode="after")
+    @classmethod
+    def _checkpoints_under_backend(cls, value: str) -> str:
+        if value == ":memory:" or Path(value).is_absolute():
+            return value
+        return str(BACKEND_DIR / value)
 
     def rate_limit_for(self, role: str) -> RateLimit:
         """The rate limit for a role: viewer, analyst or admin."""

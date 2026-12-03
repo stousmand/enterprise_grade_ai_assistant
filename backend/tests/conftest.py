@@ -19,7 +19,7 @@ TEST_JWT_SECRET = "test-secret-that-is-at-least-32-bytes-long"
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(_env_file=None, jwt_secret=TEST_JWT_SECRET)
+    return Settings(_env_file=None, jwt_secret=TEST_JWT_SECRET, checkpoint_db=":memory:")
 
 
 @pytest.fixture

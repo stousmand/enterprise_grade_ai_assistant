@@ -5,7 +5,8 @@ import pytest
 from fake_pinecone import FakeInference, FakePinecone, embed_text
 
 from assistant.config import Settings
-from assistant.errors import NotConfiguredError
+from assistant.errors import NotConfiguredError, VectorStoreError
+from assistant.retrieval import hybrid
 from assistant.retrieval.bm25 import BM25Encoder, SparseVector
 from assistant.retrieval.hybrid import HybridSearch, build_hybrid_search, hybrid_scale, merge_hits
 from assistant.retrieval.ingest import ingest
@@ -14,6 +15,7 @@ from assistant.retrieval.pinecone_store import (
     PineconeEmbedder,
     PineconeIndex,
     ensure_index,
+    open_index,
     upload,
 )
 from assistant.retrieval.rerank import PineconeReranker, ScoreReranker
@@ -245,6 +247,40 @@ def test_ensure_index_creates_a_dotproduct_index_once():
     (created,) = client.created
     assert created["name"] == "bank-kb"
     assert (created["dimension"], created["metric"]) == (1024, "dotproduct")
+
+
+def test_open_index_never_creates_one():
+    client = FakePinecone()
+
+    with pytest.raises(VectorStoreError, match="doesn't exist"):
+        open_index(client, "bank-kb")
+    assert client.created == []
+
+
+def test_open_index_refuses_an_empty_index():
+    client = FakePinecone(indexes={"bank-kb"})
+
+    with pytest.raises(VectorStoreError, match="empty"):
+        open_index(client, "bank-kb")
+
+
+def test_build_uses_an_existing_index_without_creating(monkeypatch):
+    client = FakePinecone(indexes={"bank-kb"})
+    client.index.upsert(vectors=[{"id": "a", "values": [0.0], "metadata": {}}], namespace="public")
+    monkeypatch.setattr(hybrid, "pinecone_client", lambda settings: client)
+
+    build_hybrid_search(Settings(_env_file=None, pinecone_api_key="k"), CHUNKS)
+
+    assert client.created == []
+
+
+def test_build_with_a_missing_index_fails_without_creating(monkeypatch):
+    client = FakePinecone()
+    monkeypatch.setattr(hybrid, "pinecone_client", lambda settings: client)
+
+    with pytest.raises(VectorStoreError):
+        build_hybrid_search(Settings(_env_file=None, pinecone_api_key="k"), CHUNKS)
+    assert client.created == []
 
 
 def test_build_without_an_api_key_is_not_configured():
