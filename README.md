@@ -80,6 +80,115 @@ The full stack is in [project-scope.md](project-scope.md#2-technology-stack).
 | [backend/backend.md](backend/backend.md) | API, RBAC, agent graph, RLM, retrieval, tools, memory, security, observability |
 | [frontend/tasks.md](frontend/tasks.md), [backend/tasks.md](backend/tasks.md) | The build broken into GitHub issues (FE-<n>, BE-<n>), including the integration tests |
 
+## Developing on Windows
+
+On Windows, develop inside **WSL 2 (Ubuntu)**, not directly on Windows.
+
+**Why:** Windows Smart App Control blocks executables and compiled Python modules that Microsoft doesn't recognise. That covers most files in a freshly built `.venv`: the venv's `python.exe`, `pytest.exe`, and `.pyd` modules such as `_ssl`, `_bcrypt` and `_uuid_utils`. Every block shows the same message, *"An Application Control policy has blocked this file (os error 4551)"*. Which files get blocked also changes from day to day. Smart App Control doesn't apply inside WSL, so the tests and servers run normally there. Turning Smart App Control off isn't a good alternative, because it can't be turned back on without reinstalling Windows.
+
+### 1. Install WSL and Ubuntu
+
+In PowerShell, run the following command, then restart Windows:
+
+```powershell
+wsl --install -d Ubuntu
+```
+
+Open **Ubuntu** from the Start menu and create your Linux user. Run all the remaining steps in the **Ubuntu terminal**, not PowerShell.
+
+### 2. Install the basics
+
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y git curl
+```
+
+### 3. Install uv
+
+uv also downloads Python 3.12, which the `.python-version` files in `frontend/` and `backend/` ask for.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.bashrc
+uv --version
+```
+
+### 4. Set your git identity
+
+Use the same name and email as on Windows. To see them, run `git config --global user.name` and `git config --global user.email` in PowerShell.
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+git config --global core.autocrlf input
+```
+
+### 5. Sign in to GitHub
+
+```bash
+sudo apt install -y gh
+gh auth login        # GitHub.com → HTTPS → "Login with a web browser"
+gh auth setup-git
+```
+
+If `apt` can't find `gh`, install it with the official steps at [cli.github.com](https://cli.github.com/).
+
+### 6. Clone the repository inside Linux
+
+Clone into your Linux home folder, **not** under `/mnt/c/...`. Files under `/mnt/c` are slow to access from WSL, and Windows security tools still scan them.
+
+```bash
+mkdir -p ~/src && cd ~/src
+git clone https://github.com/stousmand/enterprise_grade_ai_assistant.git
+cd enterprise_grade_ai_assistant
+```
+
+Once WSL works, do all your work in this copy. Working in both this copy and an old Windows copy lets them drift apart.
+
+### 7. Run the tests
+
+```bash
+cd ~/src/enterprise_grade_ai_assistant/backend && uv sync && uv run pytest
+cd ../frontend && uv sync && uv run pytest
+```
+
+All tests should pass with plain `uv run pytest`.
+
+### 8. Run the apps and open them from Windows
+
+Start the backend. Use `--host 0.0.0.0` so the Windows side can reach it.
+
+```bash
+cd ~/src/enterprise_grade_ai_assistant/backend
+JWT_SECRET="$(openssl rand -hex 32)" uv run python -m assistant --host 0.0.0.0
+```
+
+Check it from PowerShell. The response should be `200` with an `X-Request-ID` header:
+
+```powershell
+curl.exe -i http://localhost:8000/health
+```
+
+The Streamlit frontend (once FE-7 adds `app.py`) runs with `uv run streamlit run app.py` from `frontend/`. Open it at `http://localhost:8501` in your Windows browser.
+
+### 9. Open the project in VS Code
+
+Install the **WSL** extension in VS Code. Then run this in Ubuntu:
+
+```bash
+cd ~/src/enterprise_grade_ai_assistant && code .
+```
+
+VS Code reopens connected to WSL. Its terminal, Python and Claude Code all run inside Linux.
+
+### Workarounds you no longer need
+
+Inside WSL, drop the workarounds that were used on Windows:
+- `uv run python -m pytest` instead of `uv run pytest`
+- `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`
+- `--basetemp=<folder>` for the `pytest-of-<user>` cleanup error
+- temporary CI steps for manual checks (curl, starting the server, generating bcrypt hashes)
+
 ## Repository layout
 
 | Path | Contents |
