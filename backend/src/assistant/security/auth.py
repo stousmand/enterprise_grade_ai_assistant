@@ -37,16 +37,24 @@ class User(BaseModel):
 class _DemoUser(BaseModel):
     password_hash: bytes
     role: Role
+    department: str
 
 
 # Hardcoded demo users (spec §4). Their passwords are viewer123, analyst123 and
 # admin123, the same ones the frontend's mock API accepts (frontend.md §8).
 # Hashes come from `uv run python scripts/hash_password.py <password>`.
 _USERS: dict[str, _DemoUser] = {
-    "viewer": _DemoUser(password_hash=b"$2b$12$IiAwWE8Zsz92.ELPbwgZUuY2T.lHq3uh.1qEPfSpxfJzZnsuvW1XG", role="viewer"),
-    "analyst": _DemoUser(password_hash=b"$2b$12$qxwn4nuCOlxu2ANPn1VtEOlBqhQZKZtuvxhc6wWYanw6K0LizzXB6", role="analyst"),
-    "admin": _DemoUser(password_hash=b"$2b$12$jQpv2AGD.yaD2FdO/utgE.VEbEibH6T18GyUjuAxfLuj3DH5umHDq", role="admin"),
+    "viewer": _DemoUser(password_hash=b"$2b$12$IiAwWE8Zsz92.ELPbwgZUuY2T.lHq3uh.1qEPfSpxfJzZnsuvW1XG", role="viewer", department="Retail Banking"),
+    "analyst": _DemoUser(password_hash=b"$2b$12$qxwn4nuCOlxu2ANPn1VtEOlBqhQZKZtuvxhc6wWYanw6K0LizzXB6", role="analyst", department="Risk and Compliance"),
+    "admin": _DemoUser(password_hash=b"$2b$12$jQpv2AGD.yaD2FdO/utgE.VEbEibH6T18GyUjuAxfLuj3DH5umHDq", role="admin", department="IT Operations"),
 }
+
+
+def department_of(username: str) -> str | None:
+    """The demo user's department, for the memory's user context (spec §9)."""
+    user = _USERS.get(username)
+    return user.department if user else None
+
 
 # Checked when the username is unknown, so a miss costs as much as a wrong password.
 _DUMMY_HASH = b"$2b$12$M5dvPch4uN03SllBhBxfTu5mKPFLLdsszAV4TN6D4SbhuuLBA.IgC"

@@ -1,13 +1,13 @@
 """The agent graph (spec §5).
 
 ```
-START → input_guard ─(blocked)──────────────────────────────→ response_agent
-                    └→ supervisor ─┬─ simple_qa ────→ retrieval_agent ──→ response_agent
-                                   ├─ deep_research → research_agent ─(Send ×N)→ batch_analyst
-                                   │                    → research_aggregate → response_agent
-                                   ├─ tool_task ────→ tool_agent ─┬─────→ response_agent
-                                   │                              └(approval)→ hitl → tool_agent
-                                   └─ blocked ──────────────────────────→ response_agent
+START → memory → input_guard ─(blocked)─────────────────────────→ response_agent
+                 └→ supervisor ─┬─ simple_qa ────→ retrieval_agent ──→ response_agent
+                                ├─ deep_research → research_agent ─(Send ×N)→ batch_analyst
+                                │                    → research_aggregate → response_agent
+                                ├─ tool_task ────→ tool_agent ─┬─────→ response_agent
+                                │                              └(approval)→ hitl → tool_agent
+                                └─ blocked ──────────────────────────→ response_agent
 response_agent → validator ─(failed, retries < 2)→ response_agent
                            └─(passed, or out of retries)→ finish → END
 ```
@@ -51,6 +51,7 @@ def build_graph(
         from assistant.agents.nodes import registry as nodes
     graph = StateGraph(AgentState, context_schema=AgentContext)
     for name in (
+        "memory",
         "input_guard",
         "supervisor",
         "retrieval_agent",
@@ -65,7 +66,8 @@ def build_graph(
     graph.add_node("research_aggregate", research_aggregate)
     graph.add_node("finish", finish)
 
-    graph.add_edge(START, "input_guard")
+    graph.add_edge(START, "memory")
+    graph.add_edge("memory", "input_guard")
     graph.add_conditional_edges("input_guard", after_guard, ["supervisor", "response_agent"])
     graph.add_conditional_edges("supervisor", after_supervisor, sorted(set(INTENT_ROUTES.values())))
     graph.add_edge("retrieval_agent", "response_agent")

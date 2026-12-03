@@ -12,7 +12,6 @@ from assistant.agents.graph import build_graph
 from assistant.agents.nodes import agent_node, stubs
 from assistant.agents.routing import after_guard, after_supervisor, after_validator
 from assistant.agents.state import gather, turn_input
-from assistant.agents.stream import thread_key
 
 import chat_helpers
 from chat_helpers import ANALYST, VIEWER, scripted_models
@@ -132,12 +131,18 @@ async def test_same_thread_shares_state_and_another_thread_does_not(settings, sq
     assert [m.text for m in t2["messages"]] == ["other thread", "A scripted answer."]
 
 
-async def test_threads_are_per_user(settings, sqlite_saver):
+async def test_threads_belong_to_the_user_who_started_them(settings, sqlite_saver):
+    from assistant.errors import ForbiddenError
+
     agent = make_agent(settings, models=scripted_models(), checkpointer=sqlite_saver)
     await run(agent, ANALYST, "analyst's secret question", "shared-id")
 
-    assert await state_of(agent, VIEWER, "shared-id") == {}
-    assert thread_key(ANALYST, "x") != thread_key(VIEWER, "x")
+    with pytest.raises(ForbiddenError):
+        await state_of(agent, VIEWER, "shared-id")
+    events = [event async for event in agent.stream(VIEWER, "and mine?", "shared-id")]
+    assert [e.name for e in events] == ["error"]
+    assert events[0].code == "forbidden"
+    assert len((await state_of(agent, ANALYST, "shared-id"))["messages"]) == 2
 
 
 async def test_per_turn_fields_reset_on_the_next_message(settings, sqlite_saver):

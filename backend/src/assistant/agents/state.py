@@ -29,7 +29,9 @@ def gather(current: list[Any] | None, new: list[Any] | None) -> list[Any]:
 class AgentState(TypedDict, total=False):
     # The conversation, kept across turns by the checkpointer.
     messages: Annotated[list[AnyMessage], add_messages]
-    summary: str | None
+    summary: str | None  # older turns, folded in by the memory node (BE-20)
+    # {role, department, topics, turns}: who is asking and what they asked before (BE-20).
+    user_context: dict[str, Any] | None
 
     # Who is asking: {"username", "role"}, always from the verified JWT.
     user: dict[str, str]

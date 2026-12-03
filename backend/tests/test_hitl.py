@@ -176,7 +176,7 @@ def test_another_user_cannot_resume_an_admins_thread(settings, ingests):
 
     other = resume(client, settings, approved=True, user=ANALYST)
 
-    assert other.status_code == 409
+    assert other.status_code == 403
     assert ingests == []
 
 

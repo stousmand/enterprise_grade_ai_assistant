@@ -58,7 +58,7 @@ These are produced from `graph.astream(stream_mode=["updates", "messages", "cust
 - **`activity`:** nodes publish them through `get_stream_writer()` (`agents/events.activity()`), stamped with an ISO 8601 `ts`.
 - **`token`:** LLM chunks from the `response_agent` node only, so routing, guard and validator calls never reach the user. Canned text (for example the reply when no model is configured) is published as custom `token` chunks.
 - **`interrupt`:** the `__interrupt__` update, with the client's `thread_id`.
-- **Resume:** `POST /chat/resume {thread_id, approved}` continues the thread with `Command(resume={"approved": ...})` and streams the rest of the turn. `approved` must be a JSON boolean. A thread with nothing waiting gets a plain `409 {code: "nothing_to_resume"}` before any stream. Threads are keyed by user, so nobody can resume someone else's.
+- **Resume:** `POST /chat/resume {thread_id, approved}` continues the thread with `Command(resume={"approved": ...})` and streams the rest of the turn. `approved` must be a JSON boolean. A thread with nothing waiting gets a plain `409 {code: "nothing_to_resume"}` before any stream. A thread belongs to the user who started it: anyone else gets `403 forbidden` from `/chat/stream`, `/chat/resume` and `GET /threads/{id}`.
 - **`final`:** built from the checkpointed state after the run. `run_id` is the LangGraph run's ID. `trace_url` stays `null` until the LangSmith link is wired.
 - **`error`:** a refused tool call ends the stream with `{code: "forbidden"}`; any other exception that escapes the graph ends it with `{code: "internal_error"}`, never a broken stream.
 
@@ -90,12 +90,12 @@ Auth and the rate limit run before the stream starts, so `401` and `429` are pla
 ## 5. Agent graph
 
 ```
-START → input_guard ─(blocked)─────────────────────────────→ response_agent
-                    └→ supervisor ─┬─ simple_qa ────→ retrieval_agent ─→ response_agent
-                                   ├─ deep_research → research_agent ──→ response_agent
-                                   ├─ tool_task ────→ tool_agent ─┬────→ response_agent
-                                   │                              └(admin)→ hitl → tool_agent
-                                   └─ blocked ─────────────────────────→ response_agent
+START → memory → input_guard ─(blocked)────────────────────────→ response_agent
+                 └→ supervisor ─┬─ simple_qa ────→ retrieval_agent ─→ response_agent
+                                ├─ deep_research → research_agent ──→ response_agent
+                                ├─ tool_task ────→ tool_agent ─┬────→ response_agent
+                                │                              └(admin)→ hitl → tool_agent
+                                └─ blocked ─────────────────────────→ response_agent
 response_agent → validator ─(fail, retries < 2)→ response_agent
                            └─(pass, or out of retries)→ finish → END
 ```
@@ -104,6 +104,7 @@ The validator checks the answer the response agent wrote, so a failed check send
 
 | Node | Model | Responsibility |
 |------|-------|----------------|
+| memory | Haiku | Keep the user context; fold older turns into `summary` |
 | input_guard | Haiku + rules | Validate the request; detect injection and exfiltration attempts |
 | supervisor | Haiku | Understand intent, decompose the task, route to an agent |
 | retrieval_agent | none | Run hybrid search across permitted namespaces, then rerank |
@@ -114,7 +115,7 @@ The validator checks the answer the response agent wrote, so a failed check send
 | response_agent | Sonnet | Stream the final cited answer |
 
 **State (`AgentState`):**
-- `messages`, `user`, `intent`, `plan`, `evidence`, `tool_results`, `validation`, `summary`, `retries`
+- `messages`, `summary`, `user_context`, `user`, `intent`, `plan`, `evidence`, `tool_results`, `pending_action`, `validation`, `retries`
 - `errors`, which accumulates through a reducer
 
 State holds only JSON-friendly data, so the checkpointer stores it without custom serializers. `turn_input()` resets the per-turn fields at the start of each message. The models, vector store and catalog are passed as LangGraph's run context (`AgentContext`), not state.
@@ -202,9 +203,10 @@ As built (`agents/rlm/`):
 
 ## 9. Memory
 
-- **Short-term:** the checkpointer persists `AgentState` per `thread_id`, so context survives turns and restarts.
-- **Bounded context:** after N turns, older messages are summarized into `summary`.
-- **User context:** role, department and recent topics are kept in state and shown as memory updates.
+- **Short-term:** the checkpointer persists `AgentState` per `thread_id`, so context survives turns and restarts (SQLite, `CHECKPOINT_DB`). A thread belongs to the user who started it.
+- **Bounded context:** the `memory` node runs first on every turn. Once a thread has more than `MEMORY_MAX_TURNS` turns, every message before the last `MEMORY_KEEP_TURNS` turns (and the new message) is summarised by Haiku into `summary`, together with the earlier summary, and removed from `messages`. The supervisor and response prompts carry the summary plus the recent messages. Without a model, or if Haiku fails, the summary lists the earlier questions. A `memory` activity row `{update: "summary", summarised, kept, made_by}` reports it.
+- **User context:** `user_context` keeps `{role, department, topics (the last 5), turns}`. On a follow-up, a `memory` activity row `{update: "context", previous_topic, turns, role, department}` shows what the assistant remembers.
+- **History:** `GET /threads/{id}` returns `{thread_id, summary, messages: [{role, content}], user_context, pending_action}` to the thread's owner, `403` to anyone else and `404` if there's no such thread. `messages` holds the turns since the last summary.
 - **Stretch goal:** long-term, per-user memory in a LangGraph Store.
 
 ## 10. Security and guardrails
@@ -280,6 +282,8 @@ MCP_SERVER_COMMAND=                   # blank: python -m assistant.mcp_server
 LLM_FAST=claude-haiku-5-5
 LLM_SMART=claude-sonnet-5-5
 LLM_TIMEOUT_SECONDS=30
+MEMORY_MAX_TURNS=6
+MEMORY_KEEP_TURNS=2
 DOCS_DIR=data/docs                    # relative paths are relative to backend/
 CHECKPOINT_DB=data/checkpoints.sqlite # or :memory:
 ```
@@ -297,7 +301,7 @@ Starting the API never creates Pinecone resources. Only `scripts/ingest.py --upl
 backend/
   src/assistant/
     config.py  logging.py  errors.py
-    api/main.py  api/routes/{auth,health,chat,feedback,admin}.py
+    api/main.py  api/routes/{auth,health,chat,threads,feedback,admin}.py
     security/{auth,rbac,rate_limit,guards,pii,sandbox,audit}.py
     retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py
     agents/{state,graph,events,stream,context,llm,factory}.py  agents/nodes/*.py  agents/rlm/*.py

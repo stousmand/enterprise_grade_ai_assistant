@@ -49,7 +49,9 @@ async def sse(events: AsyncIterator[Event]) -> AsyncIterator[dict[str, Any]]:
 
 @router.post("/stream")
 async def stream(body: ChatRequest, user: RateLimitedUser, agent: Agent) -> EventSourceResponse:
-    """Auth and the rate limit run first, so 401 and 429 are plain JSON responses."""
+    """Auth, the rate limit and the thread's owner are checked first, so 401, 429 and 403
+    are plain JSON responses."""
+    await agent.check_owner(user, body.thread_id)
     return EventSourceResponse(sse(agent.stream(user, body.message, body.thread_id)))
 
 

@@ -24,6 +24,11 @@ OFFLINE_ANSWER = (
 )
 
 
+@agent_node("memory")
+async def memory(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
+    return {}
+
+
 @agent_node("input_guard")
 async def input_guard(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     activity("input_guard", "running")
