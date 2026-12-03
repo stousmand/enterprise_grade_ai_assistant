@@ -5,7 +5,7 @@
 
 An enterprise-grade AI Assistant that answers questions from organizational knowledge sources, while demonstrating modern agentic AI patterns, observability, security controls and production-ready engineering practices.
 
-> **Status:** Draft v0.1. The frontend and backend are both at the design stage. The frontend is planned to run against a mock backend first.
+> **Status:** v0.2. The Streamlit frontend is complete and runs against a scripted mock backend. The backend has login, health checks and the retrieval pipeline; the agent graph and chat endpoints are next.
 
 ## Overview
 
@@ -71,10 +71,53 @@ The full stack is in [project-scope.md](project-scope.md#2-technology-stack).
 | Analyst | ✓ | ✓ | |
 | Administrator | ✓ | ✓ | ✓ (with human approval) |
 
+## Getting started
+
+You need `git` and [uv](https://docs.astral.sh/uv/). uv installs Python 3.12 for you. On Windows, set up WSL first: see [Developing on Windows](#developing-on-windows).
+
+### Run the app
+
+```bash
+git clone https://github.com/stousmand/enterprise_grade_ai_assistant.git
+cd enterprise_grade_ai_assistant/frontend
+uv sync
+cp .env.example .env            # USE_MOCK_API=true: no backend or API keys needed
+uv run streamlit run app.py
+```
+
+Open `http://localhost:8501` and sign in as one of the demo users:
+
+| Username | Password | Role | Can |
+|----------|----------|------|-----|
+| `viewer` | `viewer123` | Viewer | Search public and internal documents |
+| `analyst` | `analyst123` | Analyst | Also confidential documents and the MCP tools |
+| `admin` | `admin123` | Administrator | Also restricted documents, and admin actions after approval |
+
+The mock backend picks a scripted scenario from keywords in your question, such as "summarize" for multi-document research or "reindex" for an action that needs approval. The full list is the [mock scenario table](frontend/frontend.md#8-running). For a guided tour, follow the [demo script](demo-script.md).
+
+### Run the tests
+
+```bash
+cd frontend && uv run pytest     # unit tests and end-to-end UI tests
+cd ../backend && uv sync && uv run pytest
+```
+
+### Run the backend
+
+The backend doesn't serve chat yet, so the UI keeps using the mock. To start the API on its own:
+
+```bash
+cd backend
+JWT_SECRET="$(openssl rand -hex 32)" uv run python -m assistant   # http://localhost:8000/health
+```
+
+For a lasting setup, copy `backend/.env.example` to `backend/.env` and set `JWT_SECRET` there. `.env` is git-ignored.
+
 ## Documentation
 
 | Document | Contents |
 |----------|----------|
+| [demo-script.md](demo-script.md) | Step-by-step walkthrough for a 45-minute presentation, with the prompts to ask and what to expect |
 | [project-scope.md](project-scope.md) | Objective, technology stack, frontend and backend summaries |
 | [frontend/frontend.md](frontend/frontend.md) | Streamlit chat, agent activity panel, SSE event contract, error states, mock scenarios |
 | [backend/backend.md](backend/backend.md) | API, RBAC, agent graph, RLM, retrieval, tools, memory, security, observability |
@@ -169,7 +212,7 @@ Check it from PowerShell. The response should be `200` with an `X-Request-ID` he
 curl.exe -i http://localhost:8000/health
 ```
 
-The Streamlit frontend (once FE-7 adds `app.py`) runs with `uv run streamlit run app.py` from `frontend/`. Open it at `http://localhost:8501` in your Windows browser.
+The Streamlit frontend runs with `uv run streamlit run app.py` from `frontend/`. Open it at `http://localhost:8501` in your Windows browser.
 
 ### 9. Open the project in VS Code
 
@@ -194,6 +237,7 @@ Inside WSL, drop the workarounds that were used on Windows:
 | Path | Contents |
 |------|----------|
 | `frontend/` | Streamlit client: specification (`frontend.md`), task list (`tasks.md`) and code |
-| `backend/` | FastAPI backend: specification (`backend.md`) and task list (`tasks.md`); the code will live here |
-| `.github/workflows/` | CI: `frontend.yml` runs the frontend tests on PRs and on pushes to `main` |
+| `backend/` | FastAPI backend: specification (`backend.md`), task list (`tasks.md`), code in `src/assistant/`, mock corpus in `data/docs/` |
+| `.github/workflows/` | CI: `frontend.yml` and `backend.yml` run each side's tests on PRs and on pushes to `main` |
 | `project-scope.md` | Project-level design document |
+| `demo-script.md` | Presentation walkthrough against the mock backend |
