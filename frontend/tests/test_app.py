@@ -207,15 +207,6 @@ def test_stream_error_is_shown_with_the_partial_answer(app):
     assert [e.value for e in app.error] == ["Could not reach the server."]
 
 
-def test_admin_action_shows_waiting_for_approval(app):
-    sign_in(app, "admin", "admin123")
-
-    app.chat_input[0].set_value("reindex the documents").run()
-
-    assert not app.exception
-    assert any("reindex_documents" in i.value for i in app.info)
-
-
 # --- citations and feedback (FE-10)
 
 
@@ -316,3 +307,75 @@ def test_panel_shows_the_agent_state(app):
     app.chat_input[0].set_value("dispute policy").run()
 
     assert any("intent: `simple_qa`" in m.value for m in activity_panel(app).markdown)
+
+
+# --- approval card (FE-12)
+
+
+def approval_card_shown(at: AppTest) -> bool:
+    return any("Approval needed" in m.value for m in chat_column(at).markdown)
+
+
+def ask_to_reindex(at: AppTest) -> AppTest:
+    sign_in(at, "admin", "admin123")
+    return at.chat_input[0].set_value("reindex documents").run()
+
+
+def test_admin_action_shows_the_approval_card(app):
+    ask_to_reindex(app)
+
+    assert not app.exception
+    assert approval_card_shown(app)
+    assert "reindex_documents" in " ".join(c.value for c in chat_column(app).caption)
+    assert chat_column(app).json  # the arguments
+    assert [b.label for b in chat_column(app).button] == ["Approve", "Reject"]
+    assert len(app.session_state["messages"]) == 1  # only the question so far
+
+
+def test_approve_resumes_the_same_thread_and_answers(app):
+    ask_to_reindex(app)
+    thread = app.session_state["thread_id"]
+
+    app.button(key="approve").click().run()
+
+    assert not app.exception
+    assert not approval_card_shown(app)
+    messages = app.session_state["messages"]
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[-1].content.startswith("Approved and done.")
+    assert app.session_state["thread_id"] == thread
+    labels = [e.label for e in activity_panel(app).expander]
+    assert any(label.startswith("**Approval**") and "approved" in label for label in labels)
+    (hitl,) = [e for e in activity_panel(app).expander if e.label.startswith("**Approval**")]
+    assert hitl.icon == ":material/check_circle:"
+
+
+def test_reject_gives_a_rejection_message(app):
+    ask_to_reindex(app)
+
+    app.button(key="reject").click().run()
+
+    assert not app.exception
+    assert not approval_card_shown(app)
+    assert app.session_state["messages"][-1].content.startswith("Cancelled:")
+    labels = [e.label for e in activity_panel(app).expander]
+    assert any(label.startswith("**Approval**") and "rejected" in label for label in labels)
+
+
+def test_resume_is_sent_once(app):
+    ask_to_reindex(app)
+    app.button(key="approve").click().run()
+
+    app.run()  # a later rerun must not resume again
+
+    assert len(app.session_state["messages"]) == 2
+    assert app.session_state["resume_decision"] is None
+
+
+def test_analyst_gets_no_approval_card(app):
+    sign_in(app, "analyst", "analyst123")
+
+    app.chat_input[0].set_value("reindex documents").run()
+
+    assert not approval_card_shown(app)
+    assert app.session_state["pending_interrupt"] is None

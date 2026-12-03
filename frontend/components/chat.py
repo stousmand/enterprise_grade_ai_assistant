@@ -6,7 +6,7 @@ import streamlit as st
 
 from api_client import Client
 from auth import SESSION_EXPIRED, handle_api_error
-from events import ApiError, Citation, InterruptEvent
+from events import ApiError, Citation
 from state import State
 from stream import Message
 
@@ -113,8 +113,3 @@ def render_message_text(role: str, text: str) -> None:
 def render_history(messages: list[Message], state: State, client: Client) -> None:
     for message in messages:
         render_message(state, client, message)
-
-
-def render_pending(interrupt: InterruptEvent) -> None:
-    """Shown until FE-12's approval card replaces it."""
-    st.info(f"Waiting for approval to run `{interrupt.action}`.")
