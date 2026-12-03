@@ -4,7 +4,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field, PositiveInt, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -65,6 +73,11 @@ class Settings(BaseSettings):
     llm_fast: str = "claude-haiku-5-5"
     llm_smart: str = "claude-sonnet-5-5"
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
+
+    # Memory (BE-20): past MEMORY_MAX_TURNS turns, all but the last MEMORY_KEEP_TURNS
+    # are folded into the thread's summary.
+    memory_max_turns: int = Field(default=6, ge=2)
+    memory_keep_turns: int = Field(default=2, ge=1)
     docs_dir: Path = Path("data/docs")
     checkpoint_db: str = "data/checkpoints.sqlite"  # or ":memory:"
 
@@ -80,6 +93,12 @@ class Settings(BaseSettings):
         if value == ":memory:" or Path(value).is_absolute():
             return value
         return str(BACKEND_DIR / value)
+
+    @model_validator(mode="after")
+    def _memory_keeps_fewer_turns_than_it_allows(self) -> "Settings":
+        if self.memory_keep_turns >= self.memory_max_turns:
+            raise ValueError("MEMORY_KEEP_TURNS must be less than MEMORY_MAX_TURNS")
+        return self
 
     def rate_limit_for(self, role: str) -> RateLimit:
         """The rate limit for a role: viewer, analyst or admin."""

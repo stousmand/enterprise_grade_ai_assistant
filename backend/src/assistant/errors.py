@@ -91,6 +91,12 @@ class NothingToResumeError(AssistantError):
     default_message = "There's no action waiting for approval in this conversation."
 
 
+class ThreadNotFoundError(AssistantError):
+    status_code = 404
+    code = "not_found"
+    default_message = "There's no conversation with that ID."
+
+
 class RateLimitedError(AssistantError):
     """The user's token bucket is empty; `retry_after` is in whole seconds."""
 

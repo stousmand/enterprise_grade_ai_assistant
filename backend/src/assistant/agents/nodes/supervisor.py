@@ -84,7 +84,9 @@ def conversation(state: AgentState) -> str:
     lines = [
         f"{'user' if isinstance(m, HumanMessage) else 'assistant'}: {m.text}" for m in messages
     ]
-    return "<conversation>\n" + "\n".join(lines) + "\n</conversation>"
+    summary = state.get("summary")
+    earlier = f"<earlier_summary>{summary}</earlier_summary>\n" if summary else ""
+    return earlier + "<conversation>\n" + "\n".join(lines) + "\n</conversation>"
 
 
 @agent_node("supervisor")

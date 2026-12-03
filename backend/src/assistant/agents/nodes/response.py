@@ -112,7 +112,11 @@ def tool_block(results: list[dict[str, Any]]) -> str:
 
 def prompt_messages(state: AgentState) -> list[BaseMessage]:
     """System rules, the documents, recent turns, and any validator feedback."""
-    system = SYSTEM_PROMPT + "\n<documents>\n" + documents_block(state.get("evidence", []))
+    system = SYSTEM_PROMPT
+    if state.get("summary"):
+        system += "\n<conversation_summary>\n" + _escape(state["summary"])
+        system += "\n</conversation_summary>"
+    system += "\n<documents>\n" + documents_block(state.get("evidence", []))
     system += "\n</documents>"
     findings = state.get("findings") or []
     if findings:

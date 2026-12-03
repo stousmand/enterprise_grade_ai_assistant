@@ -37,7 +37,7 @@ from assistant.agents.events import (
     TokenEvent,
 )
 from assistant.agents.state import turn_input
-from assistant.errors import AssistantError
+from assistant.errors import AssistantError, ForbiddenError
 from assistant.security.auth import User
 
 log = structlog.get_logger(__name__)
@@ -54,9 +54,7 @@ NO_STREAM_TAG = "no_stream"
 UNEXPECTED = "The assistant hit an unexpected error. Please try again."
 
 
-def thread_key(user: User, thread_id: str) -> str:
-    """The checkpointer key: per user, so one user can't load another's thread."""
-    return f"{user.username}:{thread_id}"
+OTHER_USERS_THREAD = "This conversation belongs to another user."
 
 
 def to_events(mode: str, chunk: Any, thread_id: str) -> list[Event]:
@@ -109,21 +107,46 @@ class ChatAgent:
 
     def config(self, user: User, thread_id: str, run_id: str) -> dict[str, Any]:
         return {
-            "configurable": {"thread_id": thread_key(user, thread_id)},
+            "configurable": {"thread_id": thread_id},
             "run_id": uuid.UUID(run_id),
             "metadata": {"user": user.username, "role": user.role, "thread_id": thread_id},
         }
 
+    async def _values(self, thread_id: str) -> dict[str, Any]:
+        snapshot = await self.graph.aget_state({"configurable": {"thread_id": thread_id}})
+        return snapshot.values or {}
+
+    async def owner(self, thread_id: str) -> str | None:
+        """Who started the thread, or None if it doesn't exist yet."""
+        return ((await self._values(thread_id)).get("user") or {}).get("username")
+
+    async def check_owner(self, user: User, thread_id: str) -> None:
+        """Raise `ForbiddenError` if someone else started the thread (a new one is fine)."""
+        owner = await self.owner(thread_id)
+        if owner is not None and owner != user.username:
+            log.warning("thread_forbidden", thread_id=thread_id, owner=owner)
+            raise ForbiddenError(OTHER_USERS_THREAD)
+
+    async def _refuse_other_users(self, user: User, thread_id: str) -> ErrorEvent | None:
+        """The routes check first and answer 403; this guards any other caller."""
+        try:
+            await self.check_owner(user, thread_id)
+        except ForbiddenError as exc:
+            return ErrorEvent(code=exc.code, message=exc.message)
+        return None
+
     async def stream(self, user: User, message: str, thread_id: str) -> AsyncIterator[Event]:
         """Run one turn and yield its events, ending with `final`, `interrupt` or `error`."""
+        if (refused := await self._refuse_other_users(user, thread_id)) is not None:
+            yield refused
+            return
         async for event in self._run(turn_input(user, message), user, thread_id):
             yield event
 
     async def pending_action(self, user: User, thread_id: str) -> dict[str, Any] | None:
         """The `{action, args}` the thread is waiting on, or None if it isn't interrupted."""
-        snapshot = await self.graph.aget_state(
-            {"configurable": {"thread_id": thread_key(user, thread_id)}}
-        )
+        await self.check_owner(user, thread_id)
+        snapshot = await self.graph.aget_state({"configurable": {"thread_id": thread_id}})
         for pending in snapshot.interrupts:
             return pending.value if isinstance(pending.value, dict) else {}
         return None
@@ -131,6 +154,9 @@ class ChatAgent:
     async def resume(self, user: User, thread_id: str, approved: bool) -> AsyncIterator[Event]:
         """Continue an interrupted thread with the admin's decision (BE-19)."""
         log.info("chat_resume", thread_id=thread_id, approved=approved)
+        if (refused := await self._refuse_other_users(user, thread_id)) is not None:
+            yield refused
+            return
         async for event in self._run(Command(resume={"approved": approved}), user, thread_id):
             yield event
 
@@ -159,8 +185,9 @@ class ChatAgent:
             yield ErrorEvent(code="internal_error", message=UNEXPECTED)
 
     async def history(self, user: User, thread_id: str) -> dict[str, Any]:
-        """The checkpointed state of one of the user's threads ({} if there is none)."""
-        snapshot = await self.graph.aget_state(
-            {"configurable": {"thread_id": thread_key(user, thread_id)}}
-        )
-        return snapshot.values or {}
+        """The checkpointed state of one of the user's threads ({} if there is none).
+
+        Raises `ForbiddenError` if the thread is someone else's.
+        """
+        await self.check_owner(user, thread_id)
+        return await self._values(thread_id)

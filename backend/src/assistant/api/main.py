@@ -9,7 +9,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from assistant.agents.factory import build_chat_agent
 from assistant.agents.stream import ChatAgent
 from assistant.api.middleware import RequestContextMiddleware
-from assistant.api.routes import auth, chat, health
+from assistant.api.routes import auth, chat, health, threads
 from assistant.config import Settings, get_settings
 from assistant.errors import register_error_handlers
 from assistant.security.rate_limit import RateLimiter
@@ -50,4 +50,5 @@ def create_app(settings: Settings | None = None, agent: ChatAgent | None = None)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(chat.router)
+    app.include_router(threads.router)
     return app
