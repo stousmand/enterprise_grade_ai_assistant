@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     llm_smart: str = "claude-sonnet-5-5"
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
 
+    # Fault injection for demos (BE-21): force that dependency's failure path.
+    fault_llm: bool = False
+    fault_pinecone: bool = False
+    fault_mcp: bool = False
+
     # Memory (BE-20): past MEMORY_MAX_TURNS turns, all but the last MEMORY_KEEP_TURNS
     # are folded into the thread's summary.
     memory_max_turns: int = Field(default=6, ge=2)

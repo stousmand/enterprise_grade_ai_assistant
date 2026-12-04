@@ -5,18 +5,25 @@ runs, and each node takes its documented non-LLM path (rules, keyword routing,
 a canned reply listing the evidence) and marks the answer degraded.
 """
 
+import asyncio
 import json
 import re
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 import structlog
 from langchain_anthropic import ChatAnthropic
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import BaseModel, ValidationError
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGenerationChunk, ChatResult
+from langchain_core.runnables import Runnable
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from assistant.config import Settings
+from assistant import resilience
+from assistant.resilience import Health, InjectedFault, is_transient, retrying
 
 log = structlog.get_logger(__name__)
 
@@ -31,8 +38,113 @@ class Models:
     smart: BaseChatModel  # Sonnet: answers and research plans
 
 
-def build_models(settings: Settings) -> Models | None:
-    """The Anthropic models, or None when no API key is configured."""
+class ResilientChatModel(BaseChatModel):
+    """Wraps a chat model with tenacity retries, `FAULT_LLM`, and health reporting.
+
+    It delegates to the inner model's `_agenerate` / `_astream`, so the base class
+    still emits the token callbacks once (LangGraph's `messages` mode). A stream
+    is only retried until its first chunk: after that, a failure is raised, and
+    the caller's fallback (Sonnet → Haiku → canned reply) takes over.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    inner: BaseChatModel
+    name_in_health: str = "llm:smart"
+    fault: bool = False
+    health: Health | None = None
+
+    @property
+    def _llm_type(self) -> str:
+        return f"resilient-{self.inner._llm_type}"
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Runnable[Any, BaseMessage]:
+        """Format the tools the inner model's way, then bind them to this wrapper."""
+        bound = self.inner.bind_tools(tools, **kwargs)
+        return self.bind(**getattr(bound, "kwargs", {}))
+
+    def _check_fault(self) -> None:
+        if self.fault:
+            raise InjectedFault("FAULT_LLM")
+
+    def _report(self, exc: BaseException | None) -> None:
+        if self.health is None:
+            return
+        if exc is None:
+            self.health.ok(self.name_in_health)
+        else:
+            self.health.failed(self.name_in_health, exc)
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        try:
+            async for attempt in retrying(self.name_in_health):
+                with attempt:
+                    self._check_fault()
+                    result = await self.inner._agenerate(messages, stop=stop, **kwargs)
+        except Exception as exc:
+            self._report(exc)
+            raise
+        self._report(None)
+        return result
+
+    async def _astream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[ChatGenerationChunk]:
+        attempt = 0
+        while True:
+            attempt += 1
+            started = False
+            try:
+                self._check_fault()
+                async for chunk in self.inner._astream(messages, stop=stop, **kwargs):
+                    started = True
+                    yield chunk
+            except Exception as exc:
+                if started or attempt >= resilience.ATTEMPTS or not is_transient(exc):
+                    self._report(exc)
+                    raise
+                log.warning(
+                    "retrying", what=self.name_in_health, attempt=attempt,
+                    error=type(exc).__name__,
+                )
+                await asyncio.sleep(resilience.backoff(attempt))
+                continue
+            self._report(None)
+            return
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        raise NotImplementedError("the agents call models asynchronously")
+
+
+def resilient(models: Models, settings: Settings, health: Health | None = None) -> Models:
+    """Wrap both models with retries, `FAULT_LLM` and health reporting."""
+
+    def wrap(model: BaseChatModel, name: str) -> ResilientChatModel:
+        return ResilientChatModel(
+            inner=model, name_in_health=name, fault=settings.fault_llm, health=health
+        )
+
+    return Models(fast=wrap(models.fast, "llm:fast"), smart=wrap(models.smart, "llm:smart"))
+
+
+def build_models(settings: Settings, health: Health | None = None) -> Models | None:
+    """The Anthropic models, wrapped by `resilient()`; None when no API key is configured."""
     if settings.anthropic_api_key is None:
         log.warning("llm_not_configured", reason="ANTHROPIC_API_KEY is not set")
         return None
@@ -44,10 +156,11 @@ def build_models(settings: Settings) -> Models | None:
             api_key=key,
             max_tokens=max_tokens,
             timeout=settings.llm_timeout_seconds,
-            max_retries=2,
+            max_retries=0,  # the wrapper retries, with tenacity
         )
 
-    return Models(fast=chat(settings.llm_fast, 512), smart=chat(settings.llm_smart, 2048))
+    models = Models(fast=chat(settings.llm_fast, 512), smart=chat(settings.llm_smart, 2048))
+    return resilient(models, settings, health)
 
 
 class LLMOutputError(ValueError):

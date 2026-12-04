@@ -7,11 +7,15 @@ from fastapi.testclient import TestClient
 from assistant.api.middleware import REQUEST_ID_HEADER
 
 
-def test_health_returns_ok(client):
+def test_health_is_up_and_reports_each_dependency(client):
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    body = response.json()
+    assert set(body["dependencies"]) == {"llm", "pinecone", "mcp"}
+    # The test settings have no API keys, so the app runs degraded.
+    assert body["status"] == "degraded"
+    assert body["dependencies"]["pinecone"]["status"] == "not_configured"
 
 
 def test_incoming_request_id_is_echoed(client):

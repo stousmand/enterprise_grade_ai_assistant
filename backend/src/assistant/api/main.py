@@ -12,6 +12,7 @@ from assistant.api.middleware import RequestContextMiddleware
 from assistant.api.routes import auth, chat, health, threads
 from assistant.config import Settings, get_settings
 from assistant.errors import register_error_handlers
+from assistant.resilience import Health
 from assistant.security.rate_limit import RateLimiter
 from assistant.tools.mcp_client import MCPClient
 
@@ -23,11 +24,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         return
     settings: Settings = app.state.settings
-    mcp = MCPClient.from_settings(settings) if settings.mcp_enabled else None
+    health: Health = app.state.health
+    mcp = MCPClient.from_settings(settings, health) if settings.mcp_enabled else None
     mcp_tools = await mcp.tools() if mcp else []
     try:
         async with AsyncSqliteSaver.from_conn_string(settings.checkpoint_db) as checkpointer:
-            app.state.agent = build_chat_agent(settings, checkpointer, mcp_tools)
+            app.state.agent = build_chat_agent(settings, checkpointer, mcp_tools, health)
             try:
                 yield
             finally:
@@ -43,6 +45,7 @@ def create_app(settings: Settings | None = None, agent: ChatAgent | None = None)
     app.state.settings = settings or get_settings()
     app.state.rate_limiter = RateLimiter(app.state.settings)
     app.state.agent = agent
+    app.state.health = Health.from_settings(app.state.settings)
 
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)

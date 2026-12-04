@@ -167,8 +167,9 @@ async def test_the_client_reconnects_after_a_failure():
         return Client(mcp)
 
     client = MCPClient(connect)
-    assert (await client.call("service_catalog", {})).error == "MCP server unavailable"
+    # The call fails on the dead session and is retried once on a fresh one.
     assert (await client.call("service_catalog", {})).summary == "8 services found"
+    assert len(attempts) == 2
     await client.close()
 
 
