@@ -250,10 +250,12 @@ Tokens stream before the validator runs, so PII in a draft can briefly appear be
 ## 11. Error handling
 
 - **Exceptions:** `LLMError`, `VectorStoreError`, `MCPError`, `ToolTimeout` and `ValidationError`, each mapped to structured JSON responses.
-- **LLM failure:** retry, then fall back from Sonnet to Haiku, then return a canned degraded reply.
-- **Pinecone failure:** fall back to local BM25.
-- **MCP failure:** the tool returns an error result and the agent continues without it.
-- **Fault injection for demos:** `FAULT_PINECONE`, `FAULT_LLM`, `FAULT_MCP`.
+- **Retries (`resilience.py`):** tenacity retries transient errors (timeouts, connection errors, HTTP 408/409/429/5xx, Anthropic overloads) with exponential backoff from 0.25 s. Permanent errors (bad requests, invalid output) aren't retried.
+- **LLM failure:** both models are wrapped in `ResilientChatModel`, which retries up to 3 attempts. `ChatAnthropic`'s own retries are off, so retries aren't doubled. A stream is only retried until its first token. After that, the response agent falls back from Sonnet to Haiku, then to a canned degraded reply that lists the cited passages.
+- **Pinecone failure:** the primary search is retried once within its 5-second timeout, then falls back to local BM25 (`degraded`).
+- **MCP failure:** a failed call closes the session and is retried once on a fresh one. If it still fails, the tool returns an error result and the agent continues without it.
+- **Fault injection for demos:** `FAULT_LLM`, `FAULT_PINECONE` and `FAULT_MCP` make that dependency fail on every call, so each path above can be shown on demand. The failure goes through the retries, like a real one. `FAULT_LLM` only matters when a key is set: without one, the no-model path is already in use.
+- **Health:** `GET /health` is always `200` while the app runs, and returns `{status: ok|degraded, dependencies: {llm: {status, models: {smart, fast}}, pinecone, mcp}}`. Each dependency reports the outcome of its last call (`ok`, `down` with the error), or what config says before any call (`unknown`, `not_configured`, `disabled`, `fault_injected`). It never calls a dependency itself.
 
 ## 12. Observability
 
@@ -284,6 +286,9 @@ LLM_SMART=claude-sonnet-5-5
 LLM_TIMEOUT_SECONDS=30
 MEMORY_MAX_TURNS=6
 MEMORY_KEEP_TURNS=2
+FAULT_LLM=false                       # force each failure path, for demos
+FAULT_PINECONE=false
+FAULT_MCP=false
 DOCS_DIR=data/docs                    # relative paths are relative to backend/
 CHECKPOINT_DB=data/checkpoints.sqlite # or :memory:
 ```
@@ -300,7 +305,7 @@ Starting the API never creates Pinecone resources. Only `scripts/ingest.py --upl
 ```
 backend/
   src/assistant/
-    config.py  logging.py  errors.py
+    config.py  logging.py  errors.py  resilience.py
     api/main.py  api/routes/{auth,health,chat,threads,feedback,admin}.py
     security/{auth,rbac,rate_limit,guards,pii,sandbox,audit}.py
     retrieval/{ingest,chunking,bm25,search,pinecone_store,hybrid,rerank,fallback_bm25}.py

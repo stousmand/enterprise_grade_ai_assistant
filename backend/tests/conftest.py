@@ -17,6 +17,14 @@ pytest_plugins = ["pytester"]
 TEST_JWT_SECRET = "test-secret-that-is-at-least-32-bytes-long"
 
 
+@pytest.fixture(autouse=True)
+def no_retry_backoff(monkeypatch):
+    """Retries still happen in tests, without the waits between them."""
+    from assistant import resilience
+
+    monkeypatch.setattr(resilience, "BACKOFF_SECONDS", 0.0)
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(_env_file=None, jwt_secret=TEST_JWT_SECRET, checkpoint_db=":memory:")
